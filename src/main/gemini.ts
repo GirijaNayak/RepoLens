@@ -1,0 +1,371 @@
+import { GoogleGenAI, Type, type Schema } from '@google/genai'
+import {
+  RepoAnalysisResultSchema,
+  type RepoAnalysisResult,
+  type RepoChatMessage
+} from '../shared/types'
+import type { FetchedRepoContext } from './github'
+
+const GEMINI_TIMEOUT_MS = 45_000
+const GEMINI_QA_TIMEOUT_MS = 30_000
+const GEMINI_MODEL = 'gemini-2.5-flash'
+const MAX_CHAT_CONTEXT_REPOS = 5
+const MAX_QA_HISTORY_MESSAGES = 6
+
+interface RepoChatContext {
+  treeSummary: string
+  analysisJson: string
+}
+
+const repoChatContexts = new Map<string, RepoChatContext>()
+
+function buildRepoContextKey(owner: string, repo: string): string {
+  return `${owner.toLowerCase()}/${repo.toLowerCase()}`
+}
+
+export function saveRepoChatContext(
+  owner: string,
+  repo: string,
+  treeSummary: string,
+  analysis: RepoAnalysisResult
+): void {
+  const key = buildRepoContextKey(owner, repo)
+  // Refresh insertion order so eviction always drops the least-recently-loaded repo
+  repoChatContexts.delete(key)
+  repoChatContexts.set(key, {
+    treeSummary: treeSummary.trim() || '(Directory map unavailable from cache)',
+    analysisJson: JSON.stringify(analysis)
+  })
+
+  while (repoChatContexts.size > MAX_CHAT_CONTEXT_REPOS) {
+    const oldestKey = repoChatContexts.keys().next().value
+    if (oldestKey === undefined) break
+    repoChatContexts.delete(oldestKey)
+  }
+}
+
+export function getRepoChatContext(owner: string, repo: string): RepoChatContext | null {
+  return repoChatContexts.get(buildRepoContextKey(owner, repo)) ?? null
+}
+
+const RESPONSE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    project_name: {
+      type: Type.STRING,
+      description: 'Human-friendly project name'
+    },
+    one_liner: {
+      type: Type.STRING,
+      description: 'Max 20 words explaining what the project does in plain English with zero technical jargon'
+    },
+    everyday_analogy: {
+      type: Type.OBJECT,
+      properties: {
+        title: {
+          type: Type.STRING,
+          description: 'Short catchy title for the real-world analogy'
+        },
+        explanation: {
+          type: Type.STRING,
+          description: '2-3 plain-English sentences comparing this project to an everyday real-world concept'
+        }
+      },
+      required: ['title', 'explanation']
+    },
+    who_is_this_for: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: '3 to 4 everyday personas who would benefit from this project'
+    },
+    key_capabilities: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          plain_description: { type: Type.STRING }
+        },
+        required: ['title', 'plain_description']
+      },
+      description: '3 to 5 core capabilities described without jargon'
+    },
+    walkthrough_example: {
+      type: Type.OBJECT,
+      properties: {
+        scenario: {
+          type: Type.STRING,
+          description: 'A concrete, story-driven real-world example of someone using this project'
+        },
+        steps: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              step_number: { type: Type.INTEGER },
+              title: { type: Type.STRING },
+              what_happens: {
+                type: Type.STRING,
+                description: 'Plain-English user action'
+              },
+              behind_the_scenes: {
+                type: Type.STRING,
+                description: 'Plain-English software action'
+              },
+              source_file: {
+                type: Type.STRING,
+                description: 'Exact relative file path from the provided repository tree, or empty string if conceptual'
+              }
+            },
+            required: ['step_number', 'title', 'what_happens', 'behind_the_scenes', 'source_file']
+          },
+          description: '4 to 6 sequential steps walking through the scenario'
+        },
+        final_result: {
+          type: Type.STRING,
+          description: 'What the user ends up with at the end of the story'
+        }
+      },
+      required: ['scenario', 'steps', 'final_result']
+    },
+    jargon_translator: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          term: { type: Type.STRING },
+          plain_english: { type: Type.STRING }
+        },
+        required: ['term', 'plain_english']
+      },
+      description: '4 to 8 technical terms found in the repo translated into plain English'
+    },
+    mermaid_diagram: {
+      type: Type.STRING,
+      description:
+        'A simple, valid Mermaid flowchart TD diagram using strictly alphanumeric node IDs (like A, B, Step1) and double-quoted labels (like A["User Opens App"] --> B["Reads File"]). Do not include markdown fences.'
+    }
+  },
+  required: [
+    'project_name',
+    'one_liner',
+    'everyday_analogy',
+    'who_is_this_for',
+    'key_capabilities',
+    'walkthrough_example',
+    'jargon_translator',
+    'mermaid_diagram'
+  ]
+}
+
+function buildPrompt(context: FetchedRepoContext): string {
+  const { metadata, analysisMode, directoryTreeSummary, files } = context
+
+  const filesSection =
+    files.length > 0
+      ? files
+          .map((f) => `--- FILE: ${f.path} ---\n${f.content}`)
+          .join('\n\n')
+      : '(No source file contents were available; rely on the repository metadata and directory structure.)'
+
+  const modeNote =
+    analysisMode === 'map_only'
+      ? 'NOTE: This is a large repository analyzed in HIGH-LEVEL MAP mode (directory map up to 3 levels deep + README/root manifests only). Focus on the overall purpose and major building blocks.'
+      : 'NOTE: Full key source files are provided below.'
+
+  return `You are RepoPlain, an expert technical communicator who explains GitHub repositories to non-technical readers in warm, crystal-clear, zero-jargon English.
+
+Analyze the following GitHub repository and return a JSON object strictly matching the requested schema.
+
+Repository: ${metadata.owner}/${metadata.repo}
+Default Branch: ${metadata.defaultBranch}
+GitHub Description: ${metadata.description || '(none)'}
+${modeNote}
+
+Directory Structure (up to 3 levels deep):
+${directoryTreeSummary || '(empty)'}
+
+Repository Files:
+${filesSection}
+
+Strict Rules:
+1. "one_liner": Maximum 20 words, ZERO technical jargon (no acronyms like API, CLI, SDK, ORM, JWT, etc.).
+2. "everyday_analogy": A vivid, relatable real-world analogy in 2-3 sentences.
+3. "who_is_this_for": 3 to 4 concrete personas.
+4. "key_capabilities": 3 to 5 clear capabilities in plain language.
+5. "walkthrough_example": Tell a concrete story with 4 to 6 sequential steps. For each step's "source_file", ONLY use an exact relative file path that appears in the Repository Files or Directory Structure above (for example "src/index.ts" or "README.md"). Never invent or guess a file path; if unsure, use "".
+6. "jargon_translator": 4 to 8 technical terms relevant to this repo translated into friendly plain English.
+7. "mermaid_diagram": Output ONLY raw Mermaid flowchart TD code (no \`\`\`mermaid fences). Use simple alphanumeric node IDs (e.g. A, B, C, D) and double-quoted labels with no nested quotes or parentheses issues, e.g.:
+flowchart TD
+    A["User enters repo link"] --> B["App fetches key files"]
+    B --> C["AI writes plain guide"]`
+}
+
+function cleanMermaidCode(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^```(?:mermaid)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+}
+
+export function groundSourceFiles(
+  result: RepoAnalysisResult,
+  allTreePaths: Set<string>
+): RepoAnalysisResult {
+  return {
+    ...result,
+    mermaid_diagram: cleanMermaidCode(result.mermaid_diagram),
+    walkthrough_example: {
+      ...result.walkthrough_example,
+      steps: result.walkthrough_example.steps.map((step) => {
+        const candidate = step.source_file.trim().replace(/^\.?\//, '')
+        const verifiedPath = allTreePaths.has(candidate) ? candidate : ''
+        return {
+          ...step,
+          source_file: verifiedPath
+        }
+      })
+    }
+  }
+}
+
+async function callGeminiOnce(apiKey: string, prompt: string): Promise<string> {
+  const ai = new GoogleGenAI({ apiKey })
+  const controller = new AbortController()
+  const timeout = setTimeout(() => {
+    controller.abort(new Error('Gemini request timed out after 45 seconds'))
+  }, GEMINI_TIMEOUT_MS)
+
+  try {
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        abortSignal: controller.signal,
+        responseMimeType: 'application/json',
+        responseSchema: RESPONSE_SCHEMA,
+        temperature: 0.3
+      }
+    })
+
+    const text = response.text?.trim()
+    if (!text) {
+      throw new Error('Gemini returned an empty response')
+    }
+    return text
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+export async function analyzeRepoWithGemini(
+  apiKey: string,
+  context: FetchedRepoContext
+): Promise<RepoAnalysisResult> {
+  const prompt = buildPrompt(context)
+  let lastError: unknown = null
+
+  // Try once, and retry once if JSON parsing / Zod validation fails
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let rawJsonText: string
+    try {
+      rawJsonText = await callGeminiOnce(apiKey, prompt)
+    } catch (err) {
+      // Do not retry if aborted due to 45s timeout or auth/quota failure
+      const message = err instanceof Error ? err.message : String(err)
+      if (
+        message.toLowerCase().includes('abort') ||
+        message.toLowerCase().includes('timeout') ||
+        message.toLowerCase().includes('api key') ||
+        message.toLowerCase().includes('permission') ||
+        message.toLowerCase().includes('401') ||
+        message.toLowerCase().includes('403')
+      ) {
+        throw err
+      }
+      lastError = err
+      continue
+    }
+
+    try {
+      const parsedJson: unknown = JSON.parse(rawJsonText)
+      const validated = RepoAnalysisResultSchema.safeParse(parsedJson)
+      if (validated.success) {
+        return groundSourceFiles(validated.data, context.allTreePaths)
+      }
+      lastError = new Error(`Schema validation failed: ${validated.error.issues[0]?.message ?? 'Invalid output'}`)
+    } catch (err) {
+      lastError = err
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('Failed to generate a valid explanation from Gemini.')
+}
+
+export async function askRepoQuestionWithGemini(
+  apiKey: string,
+  params: {
+    owner: string
+    repo: string
+    question: string
+    history: RepoChatMessage[]
+  }
+): Promise<string> {
+  const ctx = getRepoChatContext(params.owner, params.repo)
+  if (!ctx) {
+    throw new Error(
+      'Repository context is no longer loaded in memory. Please re-open or analyze the repository first.'
+    )
+  }
+
+  const recentHistory = params.history.slice(-MAX_QA_HISTORY_MESSAGES)
+  const historyTranscript =
+    recentHistory.length > 0
+      ? recentHistory
+          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
+          .join('\n')
+      : '(none)'
+
+  const prompt = `Loaded Repository: ${params.owner}/${params.repo}
+
+Directory Structure:
+${ctx.treeSummary}
+
+Plain-English Analysis JSON:
+${ctx.analysisJson}
+
+Recent Q&A History:
+${historyTranscript}
+
+User Question: ${params.question}`
+
+  const ai = new GoogleGenAI({ apiKey })
+  const controller = new AbortController()
+  const timeout = setTimeout(() => {
+    controller.abort(new Error('Gemini Q&A request timed out after 30 seconds'))
+  }, GEMINI_QA_TIMEOUT_MS)
+
+  try {
+    const response = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: prompt,
+      config: {
+        abortSignal: controller.signal,
+        systemInstruction:
+          'You are RepoPlain, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis provided; if something is not shown there, clearly say so without guessing.',
+        temperature: 0.3
+      }
+    })
+
+    const text = response.text?.trim()
+    if (!text) {
+      throw new Error('Gemini returned an empty answer.')
+    }
+    return text
+  } finally {
+    clearTimeout(timeout)
+  }
+}

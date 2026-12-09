@@ -1,0 +1,164 @@
+import { describe, expect, it } from 'vitest'
+import { groundSourceFiles } from '../src/main/gemini'
+import {
+  determineAnalysisMode,
+  isExcludedPath,
+  parseGitHubUrl,
+  selectCandidatePaths
+} from '../src/main/github'
+import type { RepoAnalysisResult } from '../src/shared/types'
+
+describe('parseGitHubUrl', () => {
+  it('accepts valid GitHub URLs and shorthand forms', () => {
+    expect(parseGitHubUrl('https://github.com/facebook/react')).toEqual({
+      owner: 'facebook',
+      repo: 'react',
+      normalizedUrl: 'https://github.com/facebook/react'
+    })
+
+    expect(parseGitHubUrl('http://github.com/vercel/next.js/')).toEqual({
+      owner: 'vercel',
+      repo: 'next.js',
+      normalizedUrl: 'https://github.com/vercel/next.js'
+    })
+
+    expect(parseGitHubUrl('github.com/expressjs/express.git')).toEqual({
+      owner: 'expressjs',
+      repo: 'express',
+      normalizedUrl: 'https://github.com/expressjs/express'
+    })
+
+    expect(parseGitHubUrl('pallets/flask')).toEqual({
+      owner: 'pallets',
+      repo: 'flask',
+      normalizedUrl: 'https://github.com/pallets/flask'
+    })
+
+    expect(parseGitHubUrl('https://github.com/facebook/react/tree/main/src')).toEqual({
+      owner: 'facebook',
+      repo: 'react',
+      normalizedUrl: 'https://github.com/facebook/react'
+    })
+  })
+
+  it('rejects non-GitHub URLs, empty strings, and invalid characters', () => {
+    expect(parseGitHubUrl('https://gitlab.com/a/b')).toBeNull()
+    expect(parseGitHubUrl('')).toBeNull()
+    expect(parseGitHubUrl('   ')).toBeNull()
+    expect(parseGitHubUrl('owner/repo with spaces')).toBeNull()
+    expect(parseGitHubUrl('owner/repo$bad!')).toBeNull()
+    expect(parseGitHubUrl('https://github.com/onlyowner')).toBeNull()
+  })
+})
+
+describe('GitHub file filter and ranker', () => {
+  it('excludes node_modules, lockfiles, and binary/image files', () => {
+    expect(isExcludedPath('node_modules/react/index.js')).toBe(true)
+    expect(isExcludedPath('packages/web/node_modules/lodash/fp.js')).toBe(true)
+    expect(isExcludedPath('package-lock.json')).toBe(true)
+    expect(isExcludedPath('yarn.lock')).toBe(true)
+    expect(isExcludedPath('pnpm-lock.yaml')).toBe(true)
+    expect(isExcludedPath('assets/logo.png')).toBe(true)
+    expect(isExcludedPath('fonts/inter.woff2')).toBe(true)
+    expect(isExcludedPath('dist/bundle.min.js')).toBe(true)
+
+    expect(isExcludedPath('README.md')).toBe(false)
+    expect(isExcludedPath('package.json')).toBe(false)
+    expect(isExcludedPath('src/index.ts')).toBe(false)
+  })
+
+  it('ranks README.md and package.json ahead of src/index.ts and nested utility files', () => {
+    const inputPaths = [
+      'src/utils/deep/helpers/format.ts',
+      'src/index.ts',
+      'node_modules/foo/index.js',
+      'package-lock.json',
+      'assets/banner.png',
+      'package.json',
+      'README.md'
+    ]
+
+    const { analysisMode, candidatePaths } = selectCandidatePaths(inputPaths, false)
+    expect(analysisMode).toBe('full')
+    expect(candidatePaths).not.toContain('node_modules/foo/index.js')
+    expect(candidatePaths).not.toContain('package-lock.json')
+    expect(candidatePaths).not.toContain('assets/banner.png')
+
+    const readmeIdx = candidatePaths.indexOf('README.md')
+    const pkgIdx = candidatePaths.indexOf('package.json')
+    const entryIdx = candidatePaths.indexOf('src/index.ts')
+    const nestedIdx = candidatePaths.indexOf('src/utils/deep/helpers/format.ts')
+
+    expect(readmeIdx).toBeGreaterThanOrEqual(0)
+    expect(pkgIdx).toBeGreaterThanOrEqual(0)
+    expect(entryIdx).toBeGreaterThan(pkgIdx)
+    expect(entryIdx).toBeGreaterThan(readmeIdx)
+    expect(nestedIdx).toBeGreaterThan(entryIdx)
+  })
+
+  it('triggers map_only mode when truncated is true or non-excluded files > 500', () => {
+    expect(determineAnalysisMode(true, 12)).toBe('map_only')
+    expect(determineAnalysisMode(false, 501)).toBe('map_only')
+    expect(determineAnalysisMode(false, 500)).toBe('full')
+
+    const manyFiles = Array.from({ length: 505 }, (_, i) => `src/module_${i}.ts`)
+    manyFiles.push('README.md', 'package.json')
+    const result = selectCandidatePaths(manyFiles, false)
+    expect(result.analysisMode).toBe('map_only')
+    expect(result.candidatePaths).toEqual(['README.md', 'package.json'])
+  })
+})
+
+describe('groundSourceFiles', () => {
+  it('strips hallucinated source_file paths while keeping valid tree paths intact', () => {
+    const mockAnalysis: RepoAnalysisResult = {
+      project_name: 'Demo Tool',
+      one_liner: 'A simple helper that turns notes into checklists.',
+      everyday_analogy: {
+        title: 'Like a kitchen prep board',
+        explanation: 'It organizes ingredients before cooking starts.'
+      },
+      who_is_this_for: ['Students', 'Writers'],
+      key_capabilities: [
+        {
+          title: 'Fast sorting',
+          plain_description: 'Groups items automatically.'
+        }
+      ],
+      walkthrough_example: {
+        scenario: 'Maya drops in her meeting notes.',
+        steps: [
+          {
+            step_number: 1,
+            title: 'Read the input',
+            what_happens: 'Maya pastes text.',
+            behind_the_scenes: 'The entry file reads her text.',
+            source_file: './src/index.ts'
+          },
+          {
+            step_number: 2,
+            title: 'Save tasks',
+            what_happens: 'Maya gets a clean list.',
+            behind_the_scenes: 'Tasks are formatted for display.',
+            source_file: 'src/nonexistent/ghostFile.ts'
+          }
+        ],
+        final_result: 'Maya has a clear checklist.'
+      },
+      jargon_translator: [
+        {
+          term: 'Parser',
+          plain_english: 'A reader that breaks text into pieces.'
+        }
+      ],
+      mermaid_diagram: '```mermaid\nflowchart TD\n  A["Input"] --> B["Checklist"]\n```'
+    }
+
+    const validTree = new Set(['README.md', 'src/index.ts'])
+    const sanitized = groundSourceFiles(mockAnalysis, validTree)
+
+    expect(sanitized.walkthrough_example.steps[0].source_file).toBe('src/index.ts')
+    expect(sanitized.walkthrough_example.steps[1].source_file).toBe('')
+    expect(sanitized.mermaid_diagram).toBe('flowchart TD\n  A["Input"] --> B["Checklist"]')
+  })
+})

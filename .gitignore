@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+
+# Build & packaging outputs
+out/
+dist/
+dist-electron/
+release/
+*.exe
+*.dmg
+*.AppImage
+*.asar
+
+# Secrets & environment files
+.env
+.env.local
+.env.*.local
+
+# Logs & caches
+*.log
+npm-debug.log*
+.eslintcache
+.vite/
+coverage/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+*.swp

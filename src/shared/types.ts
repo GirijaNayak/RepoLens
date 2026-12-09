@@ -1,0 +1,317 @@
+import { z } from 'zod'
+
+export const RepoAnalysisResultSchema = z.object({
+  project_name: z.string().min(1),
+  one_liner: z.string().min(1),
+  everyday_analogy: z.object({
+    title: z.string().min(1),
+    explanation: z.string().min(1)
+  }),
+  who_is_this_for: z.array(z.string().min(1)).min(1).max(6),
+  key_capabilities: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        plain_description: z.string().min(1)
+      })
+    )
+    .min(1)
+    .max(7),
+  walkthrough_example: z.object({
+    scenario: z.string().min(1),
+    steps: z
+      .array(
+        z.object({
+          step_number: z.number().int().positive(),
+          title: z.string().min(1),
+          what_happens: z.string().min(1),
+          behind_the_scenes: z.string().min(1),
+          source_file: z.string()
+        })
+      )
+      .min(1)
+      .max(8),
+    final_result: z.string().min(1)
+  }),
+  jargon_translator: z
+    .array(
+      z.object({
+        term: z.string().min(1),
+        plain_english: z.string().min(1)
+      })
+    )
+    .min(1)
+    .max(10),
+  mermaid_diagram: z.string()
+})
+
+export type RepoAnalysisResult = z.infer<typeof RepoAnalysisResultSchema>
+
+export const AnalyzeRepoRequestSchema = z.object({
+  url: z.string().trim().min(1),
+  forceRefresh: z.boolean().optional().default(false)
+})
+
+export type AnalyzeRepoRequest = z.input<typeof AnalyzeRepoRequestSchema>
+
+export const AppSettingsSchema = z.object({
+  geminiApiKey: z.string().trim().default(''),
+  githubToken: z.string().trim().default('')
+})
+
+export type AppSettings = z.infer<typeof AppSettingsSchema>
+
+export const PillPositionSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite()
+})
+
+export type PillPosition = z.infer<typeof PillPositionSchema>
+
+export const ExternalUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((u) => u.startsWith('https://') || u.startsWith('http://'), {
+    message: 'Only http and https URLs are allowed'
+  })
+
+export const CacheKeySchema = z.string().trim().min(1)
+
+export const RepoChatMessageSchema = z.object({
+  role: z.enum(['user', 'model']),
+  text: z.string().trim().min(1)
+})
+
+export type RepoChatMessage = z.infer<typeof RepoChatMessageSchema>
+
+export const AskRepoQuestionRequestSchema = z.object({
+  owner: z.string().trim().min(1),
+  repo: z.string().trim().min(1),
+  question: z.string().trim().min(1).max(1000),
+  history: z.array(RepoChatMessageSchema).max(20).optional().default([])
+})
+
+export type AskRepoQuestionRequest = z.input<typeof AskRepoQuestionRequestSchema>
+
+export type AskRepoQuestionResponse =
+  | { ok: true; answer: string }
+  | { ok: false; message: string }
+
+export interface HistoryItem {
+  cacheKey: string
+  owner: string
+  repo: string
+  commitSha: string
+  oneLiner: string
+  analyzedAt: number
+}
+
+export interface ParsedRepoRef {
+  owner: string
+  repo: string
+  normalizedUrl: string
+}
+
+const VALID_GITHUB_SEGMENT_RE = /^[a-zA-Z0-9_.-]+$/
+
+const RESERVED_GITHUB_PATHS = new Set([
+  'settings',
+  'notifications',
+  'explore',
+  'marketplace',
+  'topics',
+  'trending',
+  'login',
+  'signup',
+  'search',
+  'new',
+  'features',
+  'pricing',
+  'security',
+  'sponsors',
+  'pulls',
+  'issues',
+  'codespaces',
+  'collections'
+])
+
+export function parseGitHubUrl(rawInput: string): ParsedRepoRef | null {
+  const trimmed = rawInput.trim()
+  if (!trimmed || /\s/.test(trimmed)) {
+    return null
+  }
+
+  let owner = ''
+  let repo = ''
+
+  const lower = trimmed.toLowerCase()
+  const looksLikeGitHubHost =
+    lower.startsWith('http://') ||
+    lower.startsWith('https://') ||
+    lower.startsWith('github.com/') ||
+    lower.startsWith('www.github.com/')
+
+  if (looksLikeGitHubHost) {
+    const withScheme =
+      lower.startsWith('http://') || lower.startsWith('https://')
+        ? trimmed
+        : `https://${trimmed}`
+
+    let parsed: URL
+    try {
+      parsed = new URL(withScheme)
+    } catch {
+      return null
+    }
+
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'github.com' && host !== 'www.github.com') {
+      return null
+    }
+
+    const segments = parsed.pathname
+      .split('/')
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+    if (segments.length < 2) {
+      return null
+    }
+
+    if (segments.length > 2) {
+      const sub = segments[2].toLowerCase()
+      const allowedSubpaths = new Set(['tree', 'blob', 'releases', 'commit', 'commits', 'wiki'])
+      if (!allowedSubpaths.has(sub)) {
+        return null
+      }
+    }
+
+    owner = segments[0]
+    repo = segments[1]
+  } else {
+    const cleaned = trimmed.replace(/^\/+|\/+$/g, '')
+    const segments = cleaned.split('/').filter(Boolean)
+    if (segments.length < 2) {
+      return null
+    }
+
+    if (/\.(com|org|net|io|dev|edu|gov)$/i.test(segments[0])) {
+      return null
+    }
+
+    if (segments.length > 2) {
+      const sub = segments[2].toLowerCase()
+      if (sub !== 'tree' && sub !== 'blob') {
+        return null
+      }
+    }
+
+    owner = segments[0]
+    repo = segments[1]
+  }
+
+  repo = repo.replace(/\.git$/i, '')
+
+  if (
+    !owner ||
+    !repo ||
+    owner === '.' ||
+    owner === '..' ||
+    repo === '.' ||
+    repo === '..' ||
+    RESERVED_GITHUB_PATHS.has(owner.toLowerCase()) ||
+    !VALID_GITHUB_SEGMENT_RE.test(owner) ||
+    !VALID_GITHUB_SEGMENT_RE.test(repo)
+  ) {
+    return null
+  }
+
+  return {
+    owner,
+    repo,
+    normalizedUrl: `https://github.com/${owner}/${repo}`
+  }
+}
+
+export type AnalysisMode = 'full' | 'map_only'
+
+export type AnalyzeRepoErrorCode =
+  | 'MISSING_API_KEY'
+  | 'INVALID_URL'
+  | 'NOT_FOUND'
+  | 'RATE_LIMIT'
+  | 'EMPTY_REPO'
+  | 'LLM_ERROR'
+  | 'NETWORK_ERROR'
+
+export interface AnalyzeRepoSuccess {
+  ok: true
+  owner: string
+  repo: string
+  defaultBranch: string
+  commitSha: string
+  cached: boolean
+  analysisMode: AnalysisMode
+  result: RepoAnalysisResult
+  analyzedAt: number
+}
+
+export interface AnalyzeRepoError {
+  ok: false
+  code: AnalyzeRepoErrorCode
+  message: string
+  rateLimitResetMinutes?: number
+}
+
+export type AnalyzeRepoResponse = AnalyzeRepoSuccess | AnalyzeRepoError
+
+export type AnalysisProgressStage = 'parsing' | 'metadata' | 'files' | 'synthesizing'
+
+export interface AnalysisProgressEvent {
+  stage: AnalysisProgressStage
+  message: string
+}
+
+export interface CachedAnalysisEntry {
+  owner: string
+  repo: string
+  defaultBranch: string
+  commitSha: string
+  analysisMode: AnalysisMode
+  result: RepoAnalysisResult
+  analyzedAt: number
+}
+
+export interface WindowStatePayload {
+  isExpanded: boolean
+  alwaysOnTop: boolean
+  clipboardRepo: ParsedRepoRef | null
+}
+
+export interface SettingsStatus {
+  geminiApiKey: string
+  githubToken: string
+  hasGeminiApiKey: boolean
+  hasGithubToken: boolean
+}
+
+export interface RepoPlainAPI {
+  analyzeRepo: (request: AnalyzeRepoRequest) => Promise<AnalyzeRepoResponse>
+  onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => () => void
+  expandPanel: () => Promise<WindowStatePayload>
+  collapsePanel: () => Promise<WindowStatePayload>
+  toggleAlwaysOnTop: () => Promise<boolean>
+  getWindowState: () => Promise<WindowStatePayload>
+  onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => () => void
+  movePill: (dx: number, dy: number) => Promise<void>
+  savePillPosition: () => Promise<void>
+  getSettings: () => Promise<SettingsStatus>
+  saveSettings: (settings: AppSettings) => Promise<SettingsStatus>
+  clearCache: () => Promise<number>
+  getHistory: () => Promise<HistoryItem[]>
+  loadCachedAnalysis: (cacheKey: string) => Promise<AnalyzeRepoSuccess | null>
+  deleteHistoryItem: (cacheKey: string) => Promise<boolean>
+  askRepoQuestion: (request: AskRepoQuestionRequest) => Promise<AskRepoQuestionResponse>
+  openExternal: (url: string) => Promise<boolean>
+}
