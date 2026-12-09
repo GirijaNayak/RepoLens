@@ -1,11 +1,12 @@
 import Store from 'electron-store'
-import type {
-  AnalyzeRepoSuccess,
-  AppSettings,
-  CachedAnalysisEntry,
-  HistoryItem,
-  PillPosition,
-  SettingsStatus
+import {
+  DEFAULT_GEMINI_MODEL,
+  type AnalyzeRepoSuccess,
+  type AppSettings,
+  type CachedAnalysisEntry,
+  type HistoryItem,
+  type PillPosition,
+  type SettingsStatus
 } from '../shared/types'
 
 interface StoreSchema {
@@ -22,7 +23,8 @@ const store = new Store<StoreSchema>({
   defaults: {
     settings: {
       geminiApiKey: '',
-      githubToken: ''
+      githubToken: '',
+      geminiModel: DEFAULT_GEMINI_MODEL
     },
     pillPosition: null,
     alwaysOnTop: true,
@@ -34,7 +36,8 @@ export function getSettings(): AppSettings {
   const saved = store.get('settings')
   return {
     geminiApiKey: saved?.geminiApiKey ?? '',
-    githubToken: saved?.githubToken ?? ''
+    githubToken: saved?.githubToken ?? '',
+    geminiModel: saved?.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
   }
 }
 
@@ -43,6 +46,7 @@ export function getSettingsStatus(): SettingsStatus {
   return {
     geminiApiKey: settings.geminiApiKey,
     githubToken: settings.githubToken,
+    geminiModel: settings.geminiModel,
     hasGeminiApiKey: settings.geminiApiKey.trim().length > 0,
     hasGithubToken: settings.githubToken.trim().length > 0
   }
@@ -51,7 +55,8 @@ export function getSettingsStatus(): SettingsStatus {
 export function saveSettings(next: AppSettings): SettingsStatus {
   store.set('settings', {
     geminiApiKey: next.geminiApiKey.trim(),
-    githubToken: next.githubToken.trim()
+    githubToken: next.githubToken.trim(),
+    geminiModel: next.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
   })
   return getSettingsStatus()
 }

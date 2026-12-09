@@ -132,7 +132,11 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
   })
 
   try {
-    const analysis = await analyzeRepoWithGemini(settings.geminiApiKey, filesResult.context)
+    const analysis = await analyzeRepoWithGemini(
+      settings.geminiApiKey,
+      filesResult.context,
+      settings.geminiModel
+    )
     const analyzedAt = Date.now()
 
     saveRepoChatContext(
@@ -280,7 +284,10 @@ function registerIpcHandlers(): void {
       }
 
       try {
-        const answer = await askRepoQuestionWithGemini(settings.geminiApiKey, parsed.data)
+        const answer = await askRepoQuestionWithGemini(settings.geminiApiKey, {
+          ...parsed.data,
+          model: settings.geminiModel
+        })
         return { ok: true, answer }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)

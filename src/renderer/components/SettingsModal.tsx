@@ -1,6 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ExternalLink, Eye, EyeOff, KeyRound, Save, Trash2, X } from 'lucide-react'
-import type { SettingsStatus } from '../../shared/types'
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_MODEL_PRESETS,
+  type SettingsStatus
+} from '../../shared/types'
 
 interface SettingsModalProps {
   isOpen: boolean
@@ -12,6 +16,11 @@ interface SettingsModalProps {
 
 const GEMINI_KEY_HELP_URL = 'https://aistudio.google.com/apikey'
 const GITHUB_TOKEN_HELP_URL = 'https://github.com/settings/tokens'
+const CUSTOM_MODEL_OPTION = '__custom__'
+
+function isPresetModel(model: string): boolean {
+  return (GEMINI_MODEL_PRESETS as readonly string[]).includes(model)
+}
 
 export function SettingsModal({
   isOpen,
@@ -22,6 +31,8 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [geminiApiKey, setGeminiApiKey] = useState('')
   const [githubToken, setGithubToken] = useState('')
+  const [selectedPreset, setSelectedPreset] = useState<string>(DEFAULT_GEMINI_MODEL)
+  const [customModel, setCustomModel] = useState('')
   const [showGemini, setShowGemini] = useState(false)
   const [showGithub, setShowGithub] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -31,11 +42,24 @@ export function SettingsModal({
     if (isOpen && initialSettings) {
       setGeminiApiKey(initialSettings.geminiApiKey)
       setGithubToken(initialSettings.githubToken)
+      const currentModel = initialSettings.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
+      if (isPresetModel(currentModel)) {
+        setSelectedPreset(currentModel)
+        setCustomModel('')
+      } else {
+        setSelectedPreset(CUSTOM_MODEL_OPTION)
+        setCustomModel(currentModel)
+      }
       setCacheNotice(null)
     }
   }, [isOpen, initialSettings])
 
   if (!isOpen) return null
+
+  const resolvedModel =
+    selectedPreset === CUSTOM_MODEL_OPTION
+      ? customModel.trim() || DEFAULT_GEMINI_MODEL
+      : selectedPreset
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -43,7 +67,8 @@ export function SettingsModal({
     try {
       const updated = await window.repoPlain.saveSettings({
         geminiApiKey: geminiApiKey.trim(),
-        githubToken: githubToken.trim()
+        githubToken: githubToken.trim(),
+        geminiModel: resolvedModel
       })
       onSaved(updated)
       onClose()
@@ -63,7 +88,7 @@ export function SettingsModal({
 
   return (
     <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 rounded-2xl">
-      <div className="w-full rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl p-4 space-y-4">
+      <div className="w-full max-h-[calc(100%-0.5rem)] overflow-y-auto custom-scrollbar rounded-xl bg-slate-900 border border-slate-700/80 shadow-2xl p-4 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <KeyRound className="w-4 h-4 text-indigo-400" />
@@ -115,6 +140,36 @@ export function SettingsModal({
             <p className="text-[11px] text-slate-400">
               Stored locally on your device and used only in the desktop background process.
             </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="gemini-model" className="block text-xs font-medium text-slate-200">
+              Gemini Model
+            </label>
+            <select
+              id="gemini-model"
+              value={selectedPreset}
+              onChange={(e) => setSelectedPreset(e.target.value)}
+              className="w-full rounded-lg bg-slate-950/80 border border-slate-700 focus:border-indigo-500 focus:outline-none px-3 py-2 text-xs text-white"
+            >
+              <option value="gemini-3.5-flash-lite">
+                gemini-3.5-flash-lite (Default — Free Tier)
+              </option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+              <option value="gemini-4-neon">gemini-4-neon</option>
+              <option value={CUSTOM_MODEL_OPTION}>Custom model ID...</option>
+            </select>
+
+            {selectedPreset === CUSTOM_MODEL_OPTION && (
+              <input
+                type="text"
+                value={customModel}
+                onChange={(e) => setCustomModel(e.target.value)}
+                placeholder="e.g. gemini-3.5-flash-lite"
+                aria-label="Custom Gemini model ID"
+                className="w-full rounded-lg bg-slate-950/80 border border-slate-700 focus:border-indigo-500 focus:outline-none px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              />
+            )}
           </div>
 
           <div className="space-y-1.5">

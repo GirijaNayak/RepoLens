@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AnalysisProgressEvent,
   AnalyzeRepoRequest,
-  AppSettings,
+  AppSettingsInput,
   AskRepoQuestionRequest,
   RepoPlainAPI,
   WindowStatePayload
@@ -31,7 +31,7 @@ const api: RepoPlainAPI = {
   movePill: (dx: number, dy: number) => ipcRenderer.invoke('move-pill', { dx, dy }),
   savePillPosition: () => ipcRenderer.invoke('save-pill-position'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
-  saveSettings: (settings: AppSettings) => ipcRenderer.invoke('save-settings', settings),
+  saveSettings: (settings: AppSettingsInput) => ipcRenderer.invoke('save-settings', settings),
   clearCache: () => ipcRenderer.invoke('clear-cache'),
   getHistory: () => ipcRenderer.invoke('get-history'),
   loadCachedAnalysis: (cacheKey: string) => ipcRenderer.invoke('load-cached-analysis', cacheKey),

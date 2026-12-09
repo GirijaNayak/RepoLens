@@ -54,12 +54,22 @@ export const AnalyzeRepoRequestSchema = z.object({
 
 export type AnalyzeRepoRequest = z.input<typeof AnalyzeRepoRequestSchema>
 
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+
+export const GEMINI_MODEL_PRESETS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-neon'
+] as const
+
 export const AppSettingsSchema = z.object({
   geminiApiKey: z.string().trim().default(''),
-  githubToken: z.string().trim().default('')
+  githubToken: z.string().trim().default(''),
+  geminiModel: z.string().trim().optional().default(DEFAULT_GEMINI_MODEL)
 })
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>
+export type AppSettingsInput = z.input<typeof AppSettingsSchema>
 
 export const PillPositionSchema = z.object({
   x: z.number().finite(),
@@ -292,6 +302,7 @@ export interface WindowStatePayload {
 export interface SettingsStatus {
   geminiApiKey: string
   githubToken: string
+  geminiModel: string
   hasGeminiApiKey: boolean
   hasGithubToken: boolean
 }
@@ -307,7 +318,7 @@ export interface RepoPlainAPI {
   movePill: (dx: number, dy: number) => Promise<void>
   savePillPosition: () => Promise<void>
   getSettings: () => Promise<SettingsStatus>
-  saveSettings: (settings: AppSettings) => Promise<SettingsStatus>
+  saveSettings: (settings: AppSettingsInput) => Promise<SettingsStatus>
   clearCache: () => Promise<number>
   getHistory: () => Promise<HistoryItem[]>
   loadCachedAnalysis: (cacheKey: string) => Promise<AnalyzeRepoSuccess | null>

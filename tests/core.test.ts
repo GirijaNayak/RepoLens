@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { groundSourceFiles } from '../src/main/gemini'
+import { buildQaContents, groundSourceFiles } from '../src/main/gemini'
 import {
   determineAnalysisMode,
   isExcludedPath,
   parseGitHubUrl,
   selectCandidatePaths
 } from '../src/main/github'
-import type { RepoAnalysisResult } from '../src/shared/types'
+import {
+  AppSettingsSchema,
+  DEFAULT_GEMINI_MODEL,
+  type RepoAnalysisResult
+} from '../src/shared/types'
 
 describe('parseGitHubUrl', () => {
   it('accepts valid GitHub URLs and shorthand forms', () => {
@@ -160,5 +164,33 @@ describe('groundSourceFiles', () => {
     expect(sanitized.walkthrough_example.steps[0].source_file).toBe('src/index.ts')
     expect(sanitized.walkthrough_example.steps[1].source_file).toBe('')
     expect(sanitized.mermaid_diagram).toBe('flowchart TD\n  A["Input"] --> B["Checklist"]')
+  })
+})
+
+describe('Gemini model defaults and Q&A contents', () => {
+  it('defaults geminiModel to gemini-3.5-flash-lite', () => {
+    const parsed = AppSettingsSchema.parse({ geminiApiKey: 'key', githubToken: '' })
+    expect(DEFAULT_GEMINI_MODEL).toBe('gemini-3.5-flash-lite')
+    expect(parsed.geminiModel).toBe('gemini-3.5-flash-lite')
+  })
+
+  it('guarantees the final item in Q&A contents has role user and caps history to 6 messages', () => {
+    const longHistory = [
+      { role: 'user' as const, text: 'q1' },
+      { role: 'model' as const, text: 'a1' },
+      { role: 'user' as const, text: 'q2' },
+      { role: 'model' as const, text: 'a2' },
+      { role: 'user' as const, text: 'q3' },
+      { role: 'model' as const, text: 'a3' },
+      { role: 'user' as const, text: 'q4-unanswered' }
+    ]
+
+    const contents = buildQaContents(longHistory, 'latest question')
+    expect(contents.length).toBeLessThanOrEqual(7)
+    expect(contents[contents.length - 1]).toEqual({
+      role: 'user',
+      parts: [{ text: 'latest question' }]
+    })
+    expect(contents[contents.length - 2]?.role).toBe('model')
   })
 })

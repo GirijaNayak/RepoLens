@@ -1,5 +1,6 @@
-import { GoogleGenAI, Type, type Schema } from '@google/genai'
+import { GoogleGenAI, Type, type Content, type Schema } from '@google/genai'
 import {
+  DEFAULT_GEMINI_MODEL,
   RepoAnalysisResultSchema,
   type RepoAnalysisResult,
   type RepoChatMessage
@@ -8,7 +9,6 @@ import type { FetchedRepoContext } from './github'
 
 const GEMINI_TIMEOUT_MS = 45_000
 const GEMINI_QA_TIMEOUT_MS = 30_000
-const GEMINI_MODEL = 'gemini-2.5-flash'
 const MAX_CHAT_CONTEXT_REPOS = 5
 const MAX_QA_HISTORY_MESSAGES = 6
 
@@ -230,7 +230,16 @@ export function groundSourceFiles(
   }
 }
 
-async function callGeminiOnce(apiKey: string, prompt: string): Promise<string> {
+function resolveModel(model?: string): string {
+  const trimmed = model?.trim()
+  return trimmed ? trimmed : DEFAULT_GEMINI_MODEL
+}
+
+async function callGeminiOnce(
+  apiKey: string,
+  prompt: string,
+  model?: string
+): Promise<string> {
   const ai = new GoogleGenAI({ apiKey })
   const controller = new AbortController()
   const timeout = setTimeout(() => {
@@ -239,13 +248,12 @@ async function callGeminiOnce(apiKey: string, prompt: string): Promise<string> {
 
   try {
     const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
+      model: resolveModel(model),
       contents: prompt,
       config: {
         abortSignal: controller.signal,
         responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-        temperature: 0.3
+        responseSchema: RESPONSE_SCHEMA
       }
     })
 
@@ -261,7 +269,8 @@ async function callGeminiOnce(apiKey: string, prompt: string): Promise<string> {
 
 export async function analyzeRepoWithGemini(
   apiKey: string,
-  context: FetchedRepoContext
+  context: FetchedRepoContext,
+  model?: string
 ): Promise<RepoAnalysisResult> {
   const prompt = buildPrompt(context)
   let lastError: unknown = null
@@ -270,7 +279,7 @@ export async function analyzeRepoWithGemini(
   for (let attempt = 0; attempt < 2; attempt++) {
     let rawJsonText: string
     try {
-      rawJsonText = await callGeminiOnce(apiKey, prompt)
+      rawJsonText = await callGeminiOnce(apiKey, prompt, model)
     } catch (err) {
       // Do not retry if aborted due to 45s timeout or auth/quota failure
       const message = err instanceof Error ? err.message : String(err)
@@ -305,6 +314,32 @@ export async function analyzeRepoWithGemini(
     : new Error('Failed to generate a valid explanation from Gemini.')
 }
 
+export function buildQaContents(history: RepoChatMessage[], question: string): Content[] {
+  const recentHistory = history.slice(-MAX_QA_HISTORY_MESSAGES)
+  const contents: Content[] = []
+
+  for (const msg of recentHistory) {
+    const text = msg.text.trim()
+    if (!text) continue
+    contents.push({
+      role: msg.role,
+      parts: [{ text }]
+    })
+  }
+
+  // Drop trailing unanswered user turn so the final user question stays cleanly alternating
+  while (contents.length > 0 && contents[contents.length - 1]?.role === 'user') {
+    contents.pop()
+  }
+
+  contents.push({
+    role: 'user',
+    parts: [{ text: question.trim() }]
+  })
+
+  return contents
+}
+
 export async function askRepoQuestionWithGemini(
   apiKey: string,
   params: {
@@ -312,6 +347,7 @@ export async function askRepoQuestionWithGemini(
     repo: string
     question: string
     history: RepoChatMessage[]
+    model?: string
   }
 ): Promise<string> {
   const ctx = getRepoChatContext(params.owner, params.repo)
@@ -321,26 +357,17 @@ export async function askRepoQuestionWithGemini(
     )
   }
 
-  const recentHistory = params.history.slice(-MAX_QA_HISTORY_MESSAGES)
-  const historyTranscript =
-    recentHistory.length > 0
-      ? recentHistory
-          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
-          .join('\n')
-      : '(none)'
+  const systemInstruction = `You are RepoPlain, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis below; if something is not shown there, clearly say so without guessing.
 
-  const prompt = `Loaded Repository: ${params.owner}/${params.repo}
+Loaded Repository: ${params.owner}/${params.repo}
 
 Directory Structure:
 ${ctx.treeSummary}
 
 Plain-English Analysis JSON:
-${ctx.analysisJson}
+${ctx.analysisJson}`
 
-Recent Q&A History:
-${historyTranscript}
-
-User Question: ${params.question}`
+  const contents = buildQaContents(params.history, params.question)
 
   const ai = new GoogleGenAI({ apiKey })
   const controller = new AbortController()
@@ -350,13 +377,11 @@ User Question: ${params.question}`
 
   try {
     const response = await ai.models.generateContent({
-      model: GEMINI_MODEL,
-      contents: prompt,
+      model: resolveModel(params.model),
+      contents,
       config: {
         abortSignal: controller.signal,
-        systemInstruction:
-          'You are RepoPlain, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis provided; if something is not shown there, clearly say so without guessing.',
-        temperature: 0.3
+        systemInstruction
       }
     })
 
