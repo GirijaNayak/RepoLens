@@ -1,5 +1,9 @@
-import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'child_process'
+import { app } from 'electron'
+import { execFile, spawn, type ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
+import { unlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import { promisify } from 'util'
 import {
   extractGitHubRepoFromBrowserUrl,
@@ -41,20 +45,19 @@ const MAC_SUPPORTED_BROWSERS = new Set([
 
 const MAX_RESTARTS = 3
 const WINDOWS_POLL_MS = 400
+const WINDOWS_BROWSER_RECHECK_MS = 1500
 const MAC_POLL_MS = 800
 
-function buildWindowsWatcherScript(selfPid: number): string {
+export function buildWindowsWatcherScript(selfPid: number): string {
   const browserSetItems = WINDOWS_SUPPORTED_BROWSERS.map((b) => `"${b}"`).join(', ')
-  return `
-$ErrorActionPreference = 'SilentlyContinue'
+  return `$ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase
 
-$cs = @"
+$cs = @'
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Automation;
@@ -88,65 +91,123 @@ public static class RepoLensNativeWatcher {
         return !string.IsNullOrEmpty(procName) && SupportedBrowsers.Contains(procName);
     }
 
-    public static string FindGitHubAddressBarUrl(IntPtr hwnd) {
-        try {
-            AutomationElement root = AutomationElement.FromHandle(hwnd);
-            if (root == null) return "";
+    private static string NormalizeGitHubCandidate(string raw) {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        string trimmed = raw.Trim();
+        if (trimmed.IndexOf("github.com/", StringComparison.OrdinalIgnoreCase) < 0) return "";
+        if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+            !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
+            return "https://" + trimmed;
+        }
+        return trimmed;
+    }
 
+    private static string ReadElementValue(AutomationElement el) {
+        if (el == null) return "";
+        try {
+            object valProp = el.GetCurrentPropertyValue(ValuePattern.ValueProperty, true);
+            if (valProp != null && valProp != AutomationElement.NotSupported) {
+                string str = valProp as string;
+                if (!string.IsNullOrWhiteSpace(str)) return str;
+            }
+        } catch {
+            // Fall back to pattern lookup
+        }
+        try {
+            object patternObj;
+            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out patternObj)) {
+                ValuePattern vp = patternObj as ValuePattern;
+                if (vp != null) return vp.Current.Value ?? "";
+            }
+        } catch {
+            // Ignore stale or unsupported element
+        }
+        return "";
+    }
+
+    public static string FindGitHubAddressBarUrl(IntPtr hwnd) {
+        AutomationElement root = null;
+        try {
+            root = AutomationElement.FromHandle(hwnd);
+        } catch {
+            return "";
+        }
+        if (root == null) return "";
+
+        // 1. Address bar lookup (ControlType.Edit with ValuePattern containing github.com/)
+        try {
             Condition editCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit);
             AutomationElementCollection edits = root.FindAll(TreeScope.Descendants, editCond);
-            if (edits == null) return "";
-
-            int limit = Math.Min(edits.Count, 40);
-            for (int i = 0; i < limit; i++) {
-                AutomationElement el = edits[i];
-                if (el == null) continue;
-                object patternObj;
-                if (el.TryGetCurrentPattern(ValuePattern.Pattern, out patternObj)) {
-                    ValuePattern vp = patternObj as ValuePattern;
-                    if (vp == null) continue;
-                    string val = vp.Current.Value;
-                    if (string.IsNullOrWhiteSpace(val)) continue;
-                    string trimmed = val.Trim();
-                    if (trimmed.IndexOf("github.com/", StringComparison.OrdinalIgnoreCase) >= 0) {
-                        if (!trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
-                            !trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) {
-                            return "https://" + trimmed;
-                        }
-                        return trimmed;
+            if (edits != null) {
+                int limit = Math.Min(edits.Count, 100);
+                for (int i = 0; i < limit; i++) {
+                    string val = ReadElementValue(edits[i]);
+                    string normalized = NormalizeGitHubCandidate(val);
+                    if (!string.IsNullOrEmpty(normalized)) {
+                        return normalized;
                     }
                 }
             }
         } catch {
-            // Browser window closed or UIA tree temporarily unavailable
+            // Ignore transient UIA Edit scan failure
         }
+
+        // 2. Chromium Document root fallback (ControlType.Document ValuePattern)
+        try {
+            Condition docCond = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document);
+            AutomationElementCollection docs = root.FindAll(TreeScope.Descendants, docCond);
+            if (docs != null) {
+                int docLimit = Math.Min(docs.Count, 10);
+                for (int i = 0; i < docLimit; i++) {
+                    string docVal = ReadElementValue(docs[i]);
+                    string normalized = NormalizeGitHubCandidate(docVal);
+                    if (!string.IsNullOrEmpty(normalized)) {
+                        return normalized;
+                    }
+                }
+            }
+        } catch {
+            // Ignore transient UIA Document scan failure
+        }
+
         return "";
     }
 }
-"@
+'@
 
 Add-Type -TypeDefinition $cs -ReferencedAssemblies @('UIAutomationClient', 'UIAutomationTypes', 'WindowsBase')
 
 $selfPid = ${selfPid}
 $lastHwnd = [IntPtr]::Zero
 $lastTitle = $null
+$lastCheckUtc = [DateTime]::MinValue
+$lastIsBrowser = $false
+$lastEmittedJson = $null
 
 while ($true) {
     try {
         $hwnd = [RepoLensNativeWatcher]::GetForegroundWindow()
         if ($hwnd -ne [IntPtr]::Zero) {
             $title = [RepoLensNativeWatcher]::GetTitle($hwnd)
+            $nowUtc = [DateTime]::UtcNow
+            $elapsedMs = ($nowUtc - $lastCheckUtc).TotalMilliseconds
 
-            if ($hwnd -ne $lastHwnd -or $title -ne $lastTitle) {
+            $changedWindowOrTitle = ($hwnd -ne $lastHwnd) -or ($title -ne $lastTitle)
+            $periodicBrowserRecheck = $lastIsBrowser -and ($elapsedMs -ge ${WINDOWS_BROWSER_RECHECK_MS})
+
+            if ($changedWindowOrTitle -or $periodicBrowserRecheck) {
                 $lastHwnd = $hwnd
                 $lastTitle = $title
+                $lastCheckUtc = $nowUtc
 
                 [uint32]$fgPid = 0
                 [void][RepoLensNativeWatcher]::GetWindowThreadProcessId($hwnd, [ref]$fgPid)
 
+                $outJson = $null
+
                 if ([int]$fgPid -eq $selfPid) {
-                    [Console]::Out.WriteLine('{"type":"self_focus"}')
-                    [Console]::Out.Flush()
+                    $lastIsBrowser = $false
+                    $outJson = '{"type":"self_focus"}'
                 } else {
                     $procName = ""
                     try {
@@ -156,9 +217,10 @@ while ($true) {
                     }
 
                     if ([RepoLensNativeWatcher]::IsSupportedBrowser($procName)) {
+                        $lastIsBrowser = $true
                         $url = [RepoLensNativeWatcher]::FindGitHubAddressBarUrl($hwnd)
                         if (-not [string]::IsNullOrEmpty($url)) {
-                            $payload = @{
+                            $outJson = @{
                                 type = "github_repo"
                                 url = $url
                                 owner = ""
@@ -166,10 +228,8 @@ while ($true) {
                                 browser = $procName.ToLowerInvariant()
                                 title = $title
                             } | ConvertTo-Json -Compress
-                            [Console]::Out.WriteLine($payload)
-                            [Console]::Out.Flush()
-                        } elseif ($title -match 'GitHub' -or $title -match '·') {
-                            $payload = @{
+                        } elseif (-not [string]::IsNullOrWhiteSpace($title)) {
+                            $outJson = @{
                                 type = "github_repo"
                                 url = ""
                                 owner = ""
@@ -177,21 +237,30 @@ while ($true) {
                                 browser = $procName.ToLowerInvariant()
                                 title = $title
                             } | ConvertTo-Json -Compress
-                            [Console]::Out.WriteLine($payload)
-                            [Console]::Out.Flush()
                         } else {
-                            [Console]::Out.WriteLine('{"type":"non_github"}')
-                            [Console]::Out.Flush()
+                            $outJson = '{"type":"non_github"}'
                         }
                     } else {
-                        [Console]::Out.WriteLine('{"type":"non_github"}')
-                        [Console]::Out.Flush()
+                        $lastIsBrowser = $false
+                        $outJson = '{"type":"non_github"}'
                     }
                 }
+
+                if ($outJson -and $outJson -ne $lastEmittedJson) {
+                    $lastEmittedJson = $outJson
+                    [Console]::Out.WriteLine($outJson)
+                    [Console]::Out.Flush()
+                }
             }
+        } elseif ($lastEmittedJson -ne '{"type":"non_github"}') {
+            $lastIsBrowser = $false
+            $lastEmittedJson = '{"type":"non_github"}'
+            [Console]::Out.WriteLine($lastEmittedJson)
+            [Console]::Out.Flush()
         }
     } catch {
-        // Ignore transient foreground inspection exceptions
+        [Console]::Error.WriteLine($_.Exception.Message)
+        [Console]::Error.Flush()
     }
     Start-Sleep -Milliseconds ${WINDOWS_POLL_MS}
 }
@@ -206,7 +275,8 @@ interface RawWatcherMessage {
 }
 
 export class BrowserWatcher extends EventEmitter {
-  private winChild: ChildProcessWithoutNullStreams | null = null
+  private winChild: ChildProcess | null = null
+  private tempScriptPath: string | null = null
   private macTimer: NodeJS.Timeout | null = null
   private macBusy = false
   private running = false
@@ -245,6 +315,16 @@ export class BrowserWatcher extends EventEmitter {
         // Ignore if already exited
       }
     }
+
+    if (this.tempScriptPath) {
+      const pathToDelete = this.tempScriptPath
+      this.tempScriptPath = null
+      try {
+        unlinkSync(pathToDelete)
+      } catch {
+        // Ignore if already removed
+      }
+    }
   }
 
   private emitResolved(event: BrowserWatcherEvent): void {
@@ -257,6 +337,11 @@ export class BrowserWatcher extends EventEmitter {
       return
     }
     this.lastEmittedSignature = signature
+
+    if (!app?.isPackaged) {
+      console.log('[RepoLens Watcher]', event)
+    }
+
     this.emit('change', event)
   }
 
@@ -309,19 +394,38 @@ export class BrowserWatcher extends EventEmitter {
   private spawnWindowsWatcher(): void {
     if (!this.running) return
 
+    const scriptPath = join(tmpdir(), 'repolens-watcher.ps1')
+    this.tempScriptPath = scriptPath
+
+    try {
+      writeFileSync(scriptPath, buildWindowsWatcherScript(process.pid), 'utf8')
+    } catch (err) {
+      console.error('[RepoLens Watcher stderr]', 'Failed to write watcher script:', err)
+      return
+    }
+
     const child = spawn(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', '-'],
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        scriptPath
+      ],
       {
         windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe']
+        stdio: ['ignore', 'pipe', 'pipe']
       }
     )
 
     this.winChild = child
     this.stdoutBuffer = ''
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       this.stdoutBuffer += chunk.toString('utf8')
       let newlineIdx = this.stdoutBuffer.indexOf('\n')
       while (newlineIdx !== -1) {
@@ -332,13 +436,19 @@ export class BrowserWatcher extends EventEmitter {
       }
     })
 
-    child.stderr.on('data', () => {
-      // Suppress transient PowerShell stderr noise; exit handler manages restarts
+    child.stderr?.on('data', (chunk: Buffer) => {
+      const msg = chunk.toString('utf8').trim()
+      if (msg) {
+        console.error('[RepoLens Watcher stderr]', msg)
+      }
     })
 
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (this.winChild === child) {
         this.winChild = null
+      }
+      if (this.running) {
+        console.error('[RepoLens Watcher stderr]', `Watcher process exited unexpectedly with code ${code ?? 'null'}`)
       }
       if (this.running && this.restartCount < MAX_RESTARTS) {
         this.restartCount += 1
@@ -347,10 +457,6 @@ export class BrowserWatcher extends EventEmitter {
         }, 750)
       }
     })
-
-    const script = buildWindowsWatcherScript(process.pid)
-    child.stdin.write(script)
-    child.stdin.end()
   }
 
   private startMacWatcher(): void {

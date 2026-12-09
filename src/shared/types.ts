@@ -232,7 +232,7 @@ export function parseGitHubRepoFromWindowTitle(windowTitle: string): ParsedRepoR
 
   const cleaned = trimmed
     .replace(
-      /\s[-–—]\s(?:Google Chrome|Microsoft Edge|Brave|Mozilla Firefox|Firefox|Opera|Vivaldi|Arc|Safari)(?:\s*[-–—].*)?$/i,
+      /\s[-–—]\s(?:Google Chrome|Microsoft Edge|Brave Browser|Brave|Mozilla Firefox|Firefox|Opera|Vivaldi|Arc|Safari)(?:\s*[-–—].*)?$/i,
       ''
     )
     .trim()
@@ -254,7 +254,7 @@ export function parseGitHubRepoFromWindowTitle(windowTitle: string): ParsedRepoR
   }
 
   // Pattern 3: Leading "owner/repo: ..." or "owner/repo - ..." or standalone "owner/repo"
-  const leadingMatch = cleaned.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)(?:\s*[:\-–—]|$)/)
+  const leadingMatch = cleaned.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)(?:\s*[:\-–—·]|$)/)
   if (leadingMatch) {
     return buildValidatedRepoRef(leadingMatch[1], leadingMatch[2])
   }

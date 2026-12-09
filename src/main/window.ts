@@ -257,6 +257,7 @@ export function expandPanel(forceOpenSettings = false): WindowStatePayload {
   mainWindow.show()
   mainWindow.focus()
 
+  broadcastActiveRepo()
   const payload = broadcastWindowState()
   if (forceOpenSettings || !getSettingsStatus().hasGeminiApiKey) {
     mainWindow.webContents.send('open-settings-requested')

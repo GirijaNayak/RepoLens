@@ -258,10 +258,45 @@ describe('parseGitHubRepoFromWindowTitle', () => {
       repo: 'fastapi',
       normalizedUrl: 'https://github.com/fastapi/fastapi'
     })
+
+    expect(
+      parseGitHubRepoFromWindowTitle('GirijaNayak/slcm-extension - Google Chrome')
+    ).toEqual({
+      owner: 'GirijaNayak',
+      repo: 'slcm-extension',
+      normalizedUrl: 'https://github.com/GirijaNayak/slcm-extension'
+    })
+
+    expect(parseGitHubRepoFromWindowTitle('owner/repo - Microsoft Edge')).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      normalizedUrl: 'https://github.com/owner/repo'
+    })
+    expect(parseGitHubRepoFromWindowTitle('owner/repo - Mozilla Firefox')).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      normalizedUrl: 'https://github.com/owner/repo'
+    })
+    expect(parseGitHubRepoFromWindowTitle('owner/repo - Opera')).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      normalizedUrl: 'https://github.com/owner/repo'
+    })
+    expect(parseGitHubRepoFromWindowTitle('owner/repo - Vivaldi')).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      normalizedUrl: 'https://github.com/owner/repo'
+    })
+    expect(parseGitHubRepoFromWindowTitle('owner/repo - Arc')).toEqual({
+      owner: 'owner',
+      repo: 'repo',
+      normalizedUrl: 'https://github.com/owner/repo'
+    })
   })
 
   it('returns null for non-repo browser window titles', () => {
     expect(parseGitHubRepoFromWindowTitle('GitHub - Google Chrome')).toBeNull()
     expect(parseGitHubRepoFromWindowTitle('Notifications - Google Chrome')).toBeNull()
+    expect(parseGitHubRepoFromWindowTitle('settings/profile - Google Chrome')).toBeNull()
   })
 })
