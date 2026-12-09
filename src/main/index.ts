@@ -46,6 +46,7 @@ import {
   movePillBy,
   persistCurrentPillPosition,
   setAnalysisInProgress,
+  setDiagramViewerOpen,
   togglePanel,
   togglePin
 } from './window'
@@ -197,6 +198,13 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('collapse-panel', () => {
     return collapsePanel()
+  })
+
+  ipcMain.handle('set-diagram-viewer-open', (_event, open: unknown) => {
+    const parsed = z.boolean().safeParse(open)
+    if (parsed.success) {
+      setDiagramViewerOpen(parsed.data)
+    }
   })
 
   ipcMain.handle('toggle-pin', () => {

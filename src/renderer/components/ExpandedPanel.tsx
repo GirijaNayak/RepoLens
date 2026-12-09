@@ -22,7 +22,7 @@ import type {
 } from '../../shared/types'
 import { JargonGlossary } from './JargonGlossary'
 import { LoadingProgress } from './LoadingProgress'
-import { MermaidDiagram } from './MermaidDiagram'
+import { MermaidDiagram, MermaidViewerOverlay } from './MermaidDiagram'
 import { RepoChatBar } from './RepoChatBar'
 import { SettingsModal } from './SettingsModal'
 import { WalkthroughStepper } from './WalkthroughStepper'
@@ -51,6 +51,7 @@ export function ExpandedPanel({
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null)
   const [dismissedBannerRepoUrl, setDismissedBannerRepoUrl] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
+  const [viewerSvg, setViewerSvg] = useState<string | null>(null)
 
   const refreshHistory = () => {
     void window.repoLens.getHistory().then((items) => {
@@ -98,6 +99,16 @@ export function ExpandedPanel({
 
   const openExternal = (url: string) => {
     void window.repoLens.openExternal(url)
+  }
+
+  const handleOpenViewer = (svgMarkup: string) => {
+    setViewerSvg(svgMarkup)
+    void window.repoLens.setDiagramViewerOpen(true)
+  }
+
+  const handleCloseViewer = () => {
+    setViewerSvg(null)
+    void window.repoLens.setDiagramViewerOpen(false)
   }
 
   const runAnalysis = async (targetUrl: string, forceRefresh = false) => {
@@ -206,6 +217,9 @@ export function ExpandedPanel({
                 <button
                   type="button"
                   onClick={() => {
+                    if (viewerSvg) {
+                      handleCloseViewer()
+                    }
                     setAnalysis(null)
                     setError(null)
                     refreshHistory()
@@ -603,7 +617,10 @@ export function ExpandedPanel({
                 />
 
                 {/* Mermaid Diagram */}
-                <MermaidDiagram code={analysis.result.mermaid_diagram} />
+                <MermaidDiagram
+                  code={analysis.result.mermaid_diagram}
+                  onOpenViewer={handleOpenViewer}
+                />
 
                 {/* Jargon Translator */}
                 <JargonGlossary terms={analysis.result.jargon_translator} />
@@ -637,6 +654,10 @@ export function ExpandedPanel({
         }}
         onOpenExternal={openExternal}
       />
+
+      {viewerSvg && (
+        <MermaidViewerOverlay svgMarkup={viewerSvg} onClose={handleCloseViewer} />
+      )}
     </div>
   )
 }

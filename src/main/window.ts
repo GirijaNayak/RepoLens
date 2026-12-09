@@ -16,6 +16,8 @@ const currentDir = dirname(fileURLToPath(import.meta.url))
 export const PILL_SIZE = 56
 export const PANEL_WIDTH = 360
 export const PANEL_HEIGHT = 520
+export const DIAGRAM_VIEWER_WIDTH = 560
+export const DIAGRAM_VIEWER_HEIGHT = 640
 const EDGE_MARGIN = 24
 const CLAMP_PADDING = 8
 const PILL_HIDE_DEBOUNCE_MS = 500
@@ -23,6 +25,8 @@ const UNPINNED_HIDE_DEBOUNCE_MS = 150
 
 let mainWindow: BrowserWindow | null = null
 let isExpanded = false
+let isDiagramViewerOpen = false
+let savedPanelBounds: PillPosition | null = null
 let isPinned = true
 let isOnGitHubRepo = false
 let isAnalysisInProgress = false
@@ -314,6 +318,9 @@ export function collapsePanel(): WindowStatePayload {
     return getWindowStatePayload()
   }
 
+  isDiagramViewerOpen = false
+  savedPanelBounds = null
+
   if (isExpanded) {
     const clampedPill = clampToWorkArea(
       currentPillPos.x,
@@ -329,6 +336,69 @@ export function collapsePanel(): WindowStatePayload {
   ensureFloatingOnTop(mainWindow)
   scheduleHideIfAppropriate()
   return broadcastWindowState()
+}
+
+export function setDiagramViewerOpen(open: boolean): void {
+  if (!mainWindow || mainWindow.isDestroyed() || !isExpanded) {
+    isDiagramViewerOpen = false
+    savedPanelBounds = null
+    return
+  }
+
+  clearHideTimer()
+
+  if (open) {
+    if (isDiagramViewerOpen) return
+
+    const current = mainWindow.getBounds()
+    savedPanelBounds = { x: current.x, y: current.y }
+
+    const centerPoint = {
+      x: current.x + current.width / 2,
+      y: current.y + current.height / 2
+    }
+    const { workArea } = screen.getDisplayNearestPoint(centerPoint)
+
+    const isRightHalf = centerPoint.x > workArea.x + workArea.width / 2
+    const isBottomHalf = centerPoint.y > workArea.y + workArea.height / 2
+
+    const desiredX = isRightHalf
+      ? current.x + current.width - DIAGRAM_VIEWER_WIDTH
+      : current.x
+    const desiredY = isBottomHalf
+      ? current.y + current.height - DIAGRAM_VIEWER_HEIGHT
+      : current.y
+
+    const clamped = clampToWorkArea(
+      desiredX,
+      desiredY,
+      DIAGRAM_VIEWER_WIDTH,
+      DIAGRAM_VIEWER_HEIGHT,
+      CLAMP_PADDING
+    )
+
+    isDiagramViewerOpen = true
+    applyBounds(clamped.x, clamped.y, DIAGRAM_VIEWER_WIDTH, DIAGRAM_VIEWER_HEIGHT)
+    ensureFloatingOnTop(mainWindow)
+    return
+  }
+
+  if (!isDiagramViewerOpen) return
+
+  isDiagramViewerOpen = false
+  const fallback = mainWindow.getBounds()
+  const targetPos = savedPanelBounds ?? { x: fallback.x, y: fallback.y }
+  savedPanelBounds = null
+
+  const clamped = clampToWorkArea(
+    targetPos.x,
+    targetPos.y,
+    PANEL_WIDTH,
+    PANEL_HEIGHT,
+    CLAMP_PADDING
+  )
+  applyBounds(clamped.x, clamped.y, PANEL_WIDTH, PANEL_HEIGHT)
+  ensureFloatingOnTop(mainWindow)
 }
 
 export function togglePanel(): WindowStatePayload {
@@ -370,6 +440,8 @@ export function resetPillPosition(): WindowStatePayload {
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     clearHideTimer()
+    isDiagramViewerOpen = false
+    savedPanelBounds = null
     if (isExpanded) {
       isExpanded = false
     }

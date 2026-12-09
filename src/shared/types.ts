@@ -408,6 +408,7 @@ export interface RepoLensAPI {
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => () => void
   expandPanel: () => Promise<WindowStatePayload>
   collapsePanel: () => Promise<WindowStatePayload>
+  setDiagramViewerOpen: (open: boolean) => Promise<void>
   togglePin: () => Promise<boolean>
   getWindowState: () => Promise<WindowStatePayload>
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => () => void

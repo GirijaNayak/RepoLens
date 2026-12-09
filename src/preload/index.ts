@@ -20,6 +20,7 @@ const api: RepoLensAPI = {
   },
   expandPanel: () => ipcRenderer.invoke('expand-panel'),
   collapsePanel: () => ipcRenderer.invoke('collapse-panel'),
+  setDiagramViewerOpen: (open: boolean) => ipcRenderer.invoke('set-diagram-viewer-open', open),
   togglePin: () => ipcRenderer.invoke('toggle-pin'),
   getWindowState: () => ipcRenderer.invoke('get-window-state'),
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => {
