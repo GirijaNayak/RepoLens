@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildQaContents, groundSourceFiles } from '../src/main/gemini'
+import {
+  buildQaContents,
+  executeWithGeminiBackoff,
+  formatGeminiErrorMessage,
+  groundSourceFiles
+} from '../src/main/gemini'
 import {
   determineAnalysisMode,
   isExcludedPath,
@@ -298,5 +303,55 @@ describe('parseGitHubRepoFromWindowTitle', () => {
     expect(parseGitHubRepoFromWindowTitle('GitHub - Google Chrome')).toBeNull()
     expect(parseGitHubRepoFromWindowTitle('Notifications - Google Chrome')).toBeNull()
     expect(parseGitHubRepoFromWindowTitle('settings/profile - Google Chrome')).toBeNull()
+  })
+})
+
+describe('Gemini backoff retry and error formatting', () => {
+  it('formats 503, 429, and auth errors cleanly without raw JSON', () => {
+    expect(
+      formatGeminiErrorMessage(
+        new Error('{"error":{"code":503,"message":"High demand","status":"UNAVAILABLE"}}')
+      )
+    ).toBe('Gemini is temporarily experiencing high demand. Please click Retry in a few seconds.')
+
+    expect(
+      formatGeminiErrorMessage(
+        new Error('{"error":{"code":429,"message":"Quota","status":"RESOURCE_EXHAUSTED"}}')
+      )
+    ).toBe('Gemini rate limit reached. Please wait a minute and try again.')
+
+    expect(
+      formatGeminiErrorMessage(
+        new Error('{"error":{"code":401,"message":"Bad key","status":"API_KEY_INVALID"}}')
+      )
+    ).toBe('Your Gemini API key appears invalid. Please check it in Settings.')
+  })
+
+  it('retries 503 twice with 2s/4s backoff then falls back from gemini-3.5-flash-lite to gemini-3.8-flash', async () => {
+    const modelsCalled: string[] = []
+    const delays: number[] = []
+
+    const result = await executeWithGeminiBackoff(
+      'gemini-3.5-flash-lite',
+      async (modelName) => {
+        modelsCalled.push(modelName)
+        if (modelName === 'gemini-3.5-flash-lite') {
+          throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}')
+        }
+        return 'ok-from-fallback'
+      },
+      async (ms) => {
+        delays.push(ms)
+      }
+    )
+
+    expect(result).toBe('ok-from-fallback')
+    expect(modelsCalled).toEqual([
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash-lite',
+      'gemini-3.8-flash'
+    ])
+    expect(delays).toEqual([2000, 4000])
   })
 })

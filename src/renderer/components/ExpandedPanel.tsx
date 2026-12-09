@@ -325,7 +325,8 @@ export function ExpandedPanel({
                     <span>Retry</span>
                   </button>
                 )}
-                {error.code === 'MISSING_API_KEY' && (
+                {(error.code === 'MISSING_API_KEY' ||
+                  error.message.toLowerCase().includes('api key')) && (
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}

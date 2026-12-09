@@ -14,6 +14,7 @@ import { BrowserWatcher } from './browserWatcher'
 import {
   analyzeRepoWithGemini,
   askRepoQuestionWithGemini,
+  formatGeminiErrorMessage,
   saveRepoChatContext
 } from './gemini'
 import {
@@ -175,26 +176,10 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
       analyzedAt
     }
   } catch (err) {
-    const rawMsg = err instanceof Error ? err.message : String(err)
-    const lower = rawMsg.toLowerCase()
-    if (lower.includes('api key') || lower.includes('401') || lower.includes('403')) {
-      return {
-        ok: false,
-        code: 'LLM_ERROR',
-        message: 'Gemini rejected the API key. Please double-check your Gemini API key in Settings.'
-      }
-    }
-    if (lower.includes('abort') || lower.includes('timeout')) {
-      return {
-        ok: false,
-        code: 'LLM_ERROR',
-        message: 'Gemini took longer than 45 seconds to respond. Please try again.'
-      }
-    }
     return {
       ok: false,
       code: 'LLM_ERROR',
-      message: `Could not generate explanation: ${rawMsg}`
+      message: formatGeminiErrorMessage(err)
     }
   } finally {
     setAnalysisInProgress(false)
@@ -299,16 +284,9 @@ function registerIpcHandlers(): void {
         })
         return { ok: true, answer }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        if (msg.toLowerCase().includes('abort') || msg.toLowerCase().includes('timeout')) {
-          return {
-            ok: false,
-            message: 'The answer timed out after 30 seconds. Please try again.'
-          }
-        }
         return {
           ok: false,
-          message: `Could not answer right now: ${msg}`
+          message: formatGeminiErrorMessage(err)
         }
       }
     }

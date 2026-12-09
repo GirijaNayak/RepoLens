@@ -11,6 +11,8 @@ const GEMINI_TIMEOUT_MS = 45_000
 const GEMINI_QA_TIMEOUT_MS = 30_000
 const MAX_CHAT_CONTEXT_REPOS = 5
 const MAX_QA_HISTORY_MESSAGES = 6
+const FALLBACK_GEMINI_MODEL = 'gemini-3.8-flash'
+const RETRY_BACKOFF_MS = [2000, 4000] as const
 
 interface RepoChatContext {
   treeSummary: string
@@ -235,36 +237,154 @@ function resolveModel(model?: string): string {
   return trimmed ? trimmed : DEFAULT_GEMINI_MODEL
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function getErrorRawText(err: unknown): string {
+  if (err instanceof Error) {
+    return err.message
+  }
+  if (typeof err === 'string') {
+    return err
+  }
+  try {
+    return JSON.stringify(err)
+  } catch {
+    return String(err)
+  }
+}
+
+function classifyGeminiError(
+  err: unknown
+): 'UNAVAILABLE' | 'RATE_LIMIT' | 'AUTH' | 'TIMEOUT' | 'OTHER' {
+  const obj = err as { status?: number; code?: number } | null | undefined
+  const status = obj?.status ?? obj?.code
+  const raw = getErrorRawText(err)
+  const upper = raw.toUpperCase()
+
+  if (status === 503 || upper.includes('"CODE":503') || /\b503\b/.test(upper) || upper.includes('UNAVAILABLE')) {
+    return 'UNAVAILABLE'
+  }
+  if (
+    status === 429 ||
+    upper.includes('"CODE":429') ||
+    /\b429\b/.test(upper) ||
+    upper.includes('RESOURCE_EXHAUSTED')
+  ) {
+    return 'RATE_LIMIT'
+  }
+  if (
+    status === 401 ||
+    status === 403 ||
+    /\b401\b/.test(upper) ||
+    /\b403\b/.test(upper) ||
+    upper.includes('API_KEY_INVALID') ||
+    upper.includes('PERMISSION_DENIED') ||
+    upper.includes('API KEY')
+  ) {
+    return 'AUTH'
+  }
+  if (upper.includes('ABORT') || upper.includes('TIMEOUT') || upper.includes('TIMED OUT')) {
+    return 'TIMEOUT'
+  }
+  return 'OTHER'
+}
+
+export function formatGeminiErrorMessage(err: unknown): string {
+  const kind = classifyGeminiError(err)
+  if (kind === 'UNAVAILABLE') {
+    return 'Gemini is temporarily experiencing high demand. Please click Retry in a few seconds.'
+  }
+  if (kind === 'RATE_LIMIT') {
+    return 'Gemini rate limit reached. Please wait a minute and try again.'
+  }
+  if (kind === 'AUTH') {
+    return 'Your Gemini API key appears invalid. Please check it in Settings.'
+  }
+  if (kind === 'TIMEOUT') {
+    return 'Gemini took too long to respond. Please click Retry to try again.'
+  }
+
+  const raw = getErrorRawText(err).trim()
+  // Never expose raw JSON error payloads to the renderer
+  if (!raw || raw.startsWith('{') || raw.includes('"error"')) {
+    return 'Gemini could not complete this request right now. Please click Retry to try again.'
+  }
+  return raw
+}
+
+export async function executeWithGeminiBackoff<T>(
+  primaryModel: string,
+  fn: (modelName: string) => Promise<T>,
+  sleepFn: (ms: number) => Promise<void> = sleep
+): Promise<T> {
+  let lastErr: unknown = null
+
+  for (let attempt = 0; attempt <= RETRY_BACKOFF_MS.length; attempt++) {
+    try {
+      return await fn(primaryModel)
+    } catch (err) {
+      lastErr = err
+      const kind = classifyGeminiError(err)
+      const isTransient = kind === 'UNAVAILABLE' || kind === 'RATE_LIMIT'
+      if (!isTransient) {
+        throw new Error(formatGeminiErrorMessage(err))
+      }
+      if (attempt < RETRY_BACKOFF_MS.length) {
+        await sleepFn(RETRY_BACKOFF_MS[attempt])
+      }
+    }
+  }
+
+  if (
+    classifyGeminiError(lastErr) === 'UNAVAILABLE' &&
+    primaryModel === DEFAULT_GEMINI_MODEL
+  ) {
+    try {
+      return await fn(FALLBACK_GEMINI_MODEL)
+    } catch (fallbackErr) {
+      lastErr = fallbackErr
+    }
+  }
+
+  throw new Error(formatGeminiErrorMessage(lastErr))
+}
+
 async function callGeminiOnce(
   apiKey: string,
   prompt: string,
   model?: string
 ): Promise<string> {
   const ai = new GoogleGenAI({ apiKey })
-  const controller = new AbortController()
-  const timeout = setTimeout(() => {
-    controller.abort(new Error('Gemini request timed out after 45 seconds'))
-  }, GEMINI_TIMEOUT_MS)
+  const primaryModel = resolveModel(model)
 
-  try {
-    const response = await ai.models.generateContent({
-      model: resolveModel(model),
-      contents: prompt,
-      config: {
-        abortSignal: controller.signal,
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA
+  return executeWithGeminiBackoff(primaryModel, async (activeModel) => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => {
+      controller.abort(new Error('Gemini request timed out after 45 seconds'))
+    }, GEMINI_TIMEOUT_MS)
+
+    try {
+      const response = await ai.models.generateContent({
+        model: activeModel,
+        contents: prompt,
+        config: {
+          abortSignal: controller.signal,
+          responseMimeType: 'application/json',
+          responseSchema: RESPONSE_SCHEMA
+        }
+      })
+
+      const text = response.text?.trim()
+      if (!text) {
+        throw new Error('Gemini returned an empty response')
       }
-    })
-
-    const text = response.text?.trim()
-    if (!text) {
-      throw new Error('Gemini returned an empty response')
+      return text
+    } finally {
+      clearTimeout(timeout)
     }
-    return text
-  } finally {
-    clearTimeout(timeout)
-  }
+  })
 }
 
 export async function analyzeRepoWithGemini(
@@ -277,25 +397,7 @@ export async function analyzeRepoWithGemini(
 
   // Try once, and retry once if JSON parsing / Zod validation fails
   for (let attempt = 0; attempt < 2; attempt++) {
-    let rawJsonText: string
-    try {
-      rawJsonText = await callGeminiOnce(apiKey, prompt, model)
-    } catch (err) {
-      // Do not retry if aborted due to 45s timeout or auth/quota failure
-      const message = err instanceof Error ? err.message : String(err)
-      if (
-        message.toLowerCase().includes('abort') ||
-        message.toLowerCase().includes('timeout') ||
-        message.toLowerCase().includes('api key') ||
-        message.toLowerCase().includes('permission') ||
-        message.toLowerCase().includes('401') ||
-        message.toLowerCase().includes('403')
-      ) {
-        throw err
-      }
-      lastError = err
-      continue
-    }
+    const rawJsonText = await callGeminiOnce(apiKey, prompt, model)
 
     try {
       const parsedJson: unknown = JSON.parse(rawJsonText)
@@ -303,15 +405,15 @@ export async function analyzeRepoWithGemini(
       if (validated.success) {
         return groundSourceFiles(validated.data, context.allTreePaths)
       }
-      lastError = new Error(`Schema validation failed: ${validated.error.issues[0]?.message ?? 'Invalid output'}`)
+      lastError = new Error(
+        `Schema validation failed: ${validated.error.issues[0]?.message ?? 'Invalid output'}`
+      )
     } catch (err) {
       lastError = err
     }
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error('Failed to generate a valid explanation from Gemini.')
+  throw new Error(formatGeminiErrorMessage(lastError))
 }
 
 export function buildQaContents(history: RepoChatMessage[], question: string): Content[] {
@@ -370,27 +472,31 @@ ${ctx.analysisJson}`
   const contents = buildQaContents(params.history, params.question)
 
   const ai = new GoogleGenAI({ apiKey })
-  const controller = new AbortController()
-  const timeout = setTimeout(() => {
-    controller.abort(new Error('Gemini Q&A request timed out after 30 seconds'))
-  }, GEMINI_QA_TIMEOUT_MS)
+  const primaryModel = resolveModel(params.model)
 
-  try {
-    const response = await ai.models.generateContent({
-      model: resolveModel(params.model),
-      contents,
-      config: {
-        abortSignal: controller.signal,
-        systemInstruction
+  return executeWithGeminiBackoff(primaryModel, async (activeModel) => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => {
+      controller.abort(new Error('Gemini Q&A request timed out after 30 seconds'))
+    }, GEMINI_QA_TIMEOUT_MS)
+
+    try {
+      const response = await ai.models.generateContent({
+        model: activeModel,
+        contents,
+        config: {
+          abortSignal: controller.signal,
+          systemInstruction
+        }
+      })
+
+      const text = response.text?.trim()
+      if (!text) {
+        throw new Error('Gemini returned an empty answer.')
       }
-    })
-
-    const text = response.text?.trim()
-    if (!text) {
-      throw new Error('Gemini returned an empty answer.')
+      return text
+    } finally {
+      clearTimeout(timeout)
     }
-    return text
-  } finally {
-    clearTimeout(timeout)
-  }
+  })
 }
