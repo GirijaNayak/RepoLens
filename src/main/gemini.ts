@@ -173,7 +173,7 @@ function buildPrompt(context: FetchedRepoContext): string {
       ? 'NOTE: This is a large repository analyzed in HIGH-LEVEL MAP mode (directory map up to 3 levels deep + README/root manifests only). Focus on the overall purpose and major building blocks.'
       : 'NOTE: Full key source files are provided below.'
 
-  return `You are RepoPlain, an expert technical communicator who explains GitHub repositories to non-technical readers in warm, crystal-clear, zero-jargon English.
+  return `You are RepoLens, an expert technical communicator who explains GitHub repositories to non-technical readers in warm, crystal-clear, zero-jargon English.
 
 Analyze the following GitHub repository and return a JSON object strictly matching the requested schema.
 
@@ -357,7 +357,7 @@ export async function askRepoQuestionWithGemini(
     )
   }
 
-  const systemInstruction = `You are RepoPlain, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis below; if something is not shown there, clearly say so without guessing.
+  const systemInstruction = `You are RepoLens, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis below; if something is not shown there, clearly say so without guessing.
 
 Loaded Repository: ${params.owner}/${params.repo}
 
