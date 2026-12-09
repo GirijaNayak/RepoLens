@@ -12,7 +12,8 @@ import {
 interface StoreSchema {
   settings: AppSettings
   pillPosition: PillPosition | null
-  alwaysOnTop: boolean
+  isPinned: boolean
+  alwaysOnTop?: boolean
   hasShownWelcome: boolean
   cache: Record<string, CachedAnalysisEntry>
 }
@@ -27,7 +28,7 @@ const store = new Store<StoreSchema>({
       geminiModel: DEFAULT_GEMINI_MODEL
     },
     pillPosition: null,
-    alwaysOnTop: true,
+    isPinned: true,
     hasShownWelcome: false,
     cache: {}
   }
@@ -74,12 +75,16 @@ export function setPillPosition(position: PillPosition | null): void {
   store.set('pillPosition', position)
 }
 
-export function getAlwaysOnTop(): boolean {
+export function getIsPinned(): boolean {
+  const pinned = store.get('isPinned')
+  if (typeof pinned === 'boolean') {
+    return pinned
+  }
   return store.get('alwaysOnTop') ?? true
 }
 
-export function setAlwaysOnTopSetting(value: boolean): void {
-  store.set('alwaysOnTop', value)
+export function setIsPinnedSetting(value: boolean): void {
+  store.set('isPinned', value)
 }
 
 export function buildCacheKey(owner: string, repo: string, commitSha: string): string {

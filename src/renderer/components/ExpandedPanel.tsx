@@ -34,19 +34,19 @@ import { SettingsModal } from './SettingsModal'
 import { WalkthroughStepper } from './WalkthroughStepper'
 
 interface ExpandedPanelProps {
-  alwaysOnTop: boolean
+  isPinned: boolean
   activeRepo: ParsedRepoRef | null
   openSettingsSignal: number
   onCollapse: () => void
-  onToggleAlwaysOnTop: () => void
+  onTogglePin: () => void
 }
 
 export function ExpandedPanel({
-  alwaysOnTop,
+  isPinned,
   activeRepo,
   openSettingsSignal,
   onCollapse,
-  onToggleAlwaysOnTop
+  onTogglePin
 }: ExpandedPanelProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [progress, setProgress] = useState<AnalysisProgressEvent | null>(null)
@@ -198,16 +198,24 @@ export function ExpandedPanel({
           <div className="app-no-drag flex items-center gap-1">
             <button
               type="button"
-              onClick={onToggleAlwaysOnTop}
-              title={alwaysOnTop ? 'Unpin from always-on-top' : 'Pin always-on-top'}
-              aria-label={alwaysOnTop ? 'Unpin from always-on-top' : 'Pin always-on-top'}
+              onClick={onTogglePin}
+              title={
+                isPinned
+                  ? 'Pinned — stays visible across all tabs'
+                  : 'Unpinned — auto-hides when you switch tabs'
+              }
+              aria-label={
+                isPinned
+                  ? 'Pinned — stays visible across all tabs'
+                  : 'Unpinned — auto-hides when you switch tabs'
+              }
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                alwaysOnTop
+                isPinned
                   ? 'text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25'
                   : 'text-slate-400 hover:text-white hover:bg-slate-800'
               }`}
             >
-              {alwaysOnTop ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {isPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
             </button>
 
             <button

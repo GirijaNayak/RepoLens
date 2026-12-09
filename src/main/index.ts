@@ -46,8 +46,8 @@ import {
   movePillBy,
   persistCurrentPillPosition,
   setAnalysisInProgress,
-  toggleAlwaysOnTop,
-  togglePanel
+  togglePanel,
+  togglePin
 } from './window'
 
 const MovePillSchema = z.object({
@@ -199,8 +199,8 @@ function registerIpcHandlers(): void {
     return collapsePanel()
   })
 
-  ipcMain.handle('toggle-always-on-top', () => {
-    return toggleAlwaysOnTop()
+  ipcMain.handle('toggle-pin', () => {
+    return togglePin()
   })
 
   ipcMain.handle('get-window-state', () => {

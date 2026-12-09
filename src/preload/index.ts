@@ -20,7 +20,7 @@ const api: RepoLensAPI = {
   },
   expandPanel: () => ipcRenderer.invoke('expand-panel'),
   collapsePanel: () => ipcRenderer.invoke('collapse-panel'),
-  toggleAlwaysOnTop: () => ipcRenderer.invoke('toggle-always-on-top'),
+  togglePin: () => ipcRenderer.invoke('toggle-pin'),
   getWindowState: () => ipcRenderer.invoke('get-window-state'),
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: WindowStatePayload) => cb(state)

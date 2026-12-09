@@ -393,7 +393,7 @@ export interface CachedAnalysisEntry {
 
 export interface WindowStatePayload {
   isExpanded: boolean
-  alwaysOnTop: boolean
+  isPinned: boolean
   activeRepo: ParsedRepoRef | null
 }
 
@@ -408,7 +408,7 @@ export interface RepoLensAPI {
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => () => void
   expandPanel: () => Promise<WindowStatePayload>
   collapsePanel: () => Promise<WindowStatePayload>
-  toggleAlwaysOnTop: () => Promise<boolean>
+  togglePin: () => Promise<boolean>
   getWindowState: () => Promise<WindowStatePayload>
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => () => void
   onActiveRepoChanged: (cb: (repo: ParsedRepoRef | null) => void) => () => void

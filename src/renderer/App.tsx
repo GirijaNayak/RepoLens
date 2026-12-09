@@ -6,7 +6,7 @@ import { FloatingPill } from './components/FloatingPill'
 export default function App() {
   const [windowState, setWindowState] = useState<WindowStatePayload>({
     isExpanded: false,
-    alwaysOnTop: true,
+    isPinned: true,
     activeRepo: null
   })
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
@@ -51,9 +51,9 @@ export default function App() {
     })
   }
 
-  const handleToggleAlwaysOnTop = () => {
-    void window.repoLens.toggleAlwaysOnTop().then((alwaysOnTop) => {
-      setWindowState((prev) => ({ ...prev, alwaysOnTop }))
+  const handleTogglePin = () => {
+    void window.repoLens.togglePin().then((isPinned) => {
+      setWindowState((prev) => ({ ...prev, isPinned }))
     })
   }
 
@@ -63,11 +63,11 @@ export default function App() {
 
   return (
     <ExpandedPanel
-      alwaysOnTop={windowState.alwaysOnTop}
+      isPinned={windowState.isPinned}
       activeRepo={windowState.activeRepo}
       openSettingsSignal={openSettingsSignal}
       onCollapse={handleCollapse}
-      onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
+      onTogglePin={handleTogglePin}
     />
   )
 }

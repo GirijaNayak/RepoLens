@@ -4,10 +4,10 @@ import { fileURLToPath } from 'url'
 import type { ParsedRepoRef, PillPosition, WindowStatePayload } from '../shared/types'
 import type { BrowserWatcherEvent } from './browserWatcher'
 import {
-  getAlwaysOnTop,
+  getIsPinned,
   getPillPosition,
   getSettingsStatus,
-  setAlwaysOnTopSetting,
+  setIsPinnedSetting,
   setPillPosition
 } from './store'
 
@@ -18,10 +18,12 @@ export const PANEL_WIDTH = 460
 export const PANEL_HEIGHT = 680
 const EDGE_MARGIN = 24
 const CLAMP_PADDING = 8
-const HIDE_DEBOUNCE_MS = 500
+const PILL_HIDE_DEBOUNCE_MS = 500
+const UNPINNED_HIDE_DEBOUNCE_MS = 150
 
 let mainWindow: BrowserWindow | null = null
 let isExpanded = false
+let isPinned = true
 let isOnGitHubRepo = false
 let isAnalysisInProgress = false
 let activeDetectedRepo: ParsedRepoRef | null = null
@@ -35,17 +37,48 @@ function clearHideTimer(): void {
   }
 }
 
+function ensureFloatingOnTop(win: BrowserWindow): void {
+  if (!win.isDestroyed()) {
+    win.setAlwaysOnTop(true, 'floating')
+  }
+}
+
 function scheduleHideIfAppropriate(): void {
   clearHideTimer()
-  if (isExpanded || isAnalysisInProgress || isOnGitHubRepo) {
+  if (isOnGitHubRepo) {
     return
   }
+
+  if (isPinned) {
+    // When pinned: expanded panel stays visible across all tabs/apps;
+    // collapsed pill still auto-hides after 500ms (unless mid-analysis).
+    if (isExpanded || isAnalysisInProgress) {
+      return
+    }
+    hideTimer = setTimeout(() => {
+      hideTimer = null
+      if (
+        isPinned &&
+        !isExpanded &&
+        !isAnalysisInProgress &&
+        !isOnGitHubRepo &&
+        mainWindow &&
+        !mainWindow.isDestroyed()
+      ) {
+        mainWindow.hide()
+      }
+    }, PILL_HIDE_DEBOUNCE_MS)
+    return
+  }
+
+  // When unpinned: hide after 150ms even if expanded or analyzing
+  // without resetting state, scroll position, or cancelling background work.
   hideTimer = setTimeout(() => {
     hideTimer = null
-    if (!isExpanded && !isAnalysisInProgress && !isOnGitHubRepo && mainWindow && !mainWindow.isDestroyed()) {
+    if (!isPinned && !isOnGitHubRepo && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.hide()
     }
-  }, HIDE_DEBOUNCE_MS)
+  }, UNPINNED_HIDE_DEBOUNCE_MS)
 }
 
 function clampToWorkArea(
@@ -91,10 +124,9 @@ function getInitialPillPosition(): PillPosition {
 }
 
 export function getWindowStatePayload(): WindowStatePayload {
-  const alwaysOnTop = mainWindow ? mainWindow.isAlwaysOnTop() : getAlwaysOnTop()
   return {
     isExpanded,
-    alwaysOnTop,
+    isPinned,
     activeRepo: activeDetectedRepo
   }
 }
@@ -123,7 +155,7 @@ function applyBounds(x: number, y: number, width: number, height: number): void 
 
 export function createMainWindow(): BrowserWindow {
   currentPillPos = getInitialPillPosition()
-  const alwaysOnTop = getAlwaysOnTop()
+  isPinned = getIsPinned()
 
   mainWindow = new BrowserWindow({
     width: PILL_SIZE,
@@ -133,7 +165,7 @@ export function createMainWindow(): BrowserWindow {
     show: false,
     frame: false,
     transparent: true,
-    alwaysOnTop,
+    alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
     resizable: false,
@@ -149,7 +181,7 @@ export function createMainWindow(): BrowserWindow {
     }
   })
 
-  mainWindow.setAlwaysOnTop(alwaysOnTop, 'floating')
+  ensureFloatingOnTop(mainWindow)
   mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
 
   // Never allow navigating the floating window away from the app
@@ -185,7 +217,7 @@ export function getMainWindow(): BrowserWindow | null {
 
 export function setAnalysisInProgress(inProgress: boolean): void {
   isAnalysisInProgress = inProgress
-  if (!inProgress) {
+  if (!inProgress && isPinned && !isExpanded && !isOnGitHubRepo) {
     scheduleHideIfAppropriate()
   }
 }
@@ -193,6 +225,9 @@ export function setAnalysisInProgress(inProgress: boolean): void {
 export function handleBrowserWatcherEvent(event: BrowserWatcherEvent): void {
   if (event.type === 'self_focus') {
     clearHideTimer()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      ensureFloatingOnTop(mainWindow)
+    }
     return
   }
 
@@ -207,8 +242,12 @@ export function handleBrowserWatcherEvent(event: BrowserWatcherEvent): void {
     broadcastActiveRepo()
     broadcastWindowState()
 
-    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
-      mainWindow.showInactive()
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      ensureFloatingOnTop(mainWindow)
+      if (!mainWindow.isVisible()) {
+        mainWindow.showInactive()
+      }
+      mainWindow.moveTop()
     }
     return
   }
@@ -254,6 +293,7 @@ export function expandPanel(forceOpenSettings = false): WindowStatePayload {
     applyBounds(clamped.x, clamped.y, PANEL_WIDTH, PANEL_HEIGHT)
   }
 
+  ensureFloatingOnTop(mainWindow)
   mainWindow.show()
   mainWindow.focus()
 
@@ -286,6 +326,7 @@ export function collapsePanel(): WindowStatePayload {
     applyBounds(clampedPill.x, clampedPill.y, PILL_SIZE, PILL_SIZE)
   }
 
+  ensureFloatingOnTop(mainWindow)
   scheduleHideIfAppropriate()
   return broadcastWindowState()
 }
@@ -333,8 +374,10 @@ export function resetPillPosition(): WindowStatePayload {
       isExpanded = false
     }
     applyBounds(defaultPos.x, defaultPos.y, PILL_SIZE, PILL_SIZE)
+    ensureFloatingOnTop(mainWindow)
     if (isOnGitHubRepo) {
       mainWindow.showInactive()
+      mainWindow.moveTop()
     } else {
       mainWindow.hide()
     }
@@ -343,14 +386,14 @@ export function resetPillPosition(): WindowStatePayload {
   return broadcastWindowState()
 }
 
-export function toggleAlwaysOnTop(): boolean {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    return getAlwaysOnTop()
+export function togglePin(): boolean {
+  isPinned = !isPinned
+  setIsPinnedSetting(isPinned)
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    ensureFloatingOnTop(mainWindow)
   }
 
-  const next = !mainWindow.isAlwaysOnTop()
-  mainWindow.setAlwaysOnTop(next, 'floating')
-  setAlwaysOnTopSetting(next)
   broadcastWindowState()
-  return next
+  return isPinned
 }

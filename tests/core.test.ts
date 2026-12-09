@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({
+  app: { isPackaged: true }
+}))
+
+import { BrowserWatcher, type BrowserWatcherEvent } from '../src/main/browserWatcher'
 import {
   buildQaContents,
   executeWithGeminiBackoff,
@@ -353,5 +359,61 @@ describe('Gemini backoff retry and error formatting', () => {
       'gemini-3.8-flash'
     ])
     expect(delays).toEqual([2000, 4000])
+  })
+})
+
+describe('BrowserWatcher tab-return emission', () => {
+  it('always emits non_github on leave and a fresh github_repo event on returning to the same repo', () => {
+    const watcher = new BrowserWatcher()
+    const events: BrowserWatcherEvent[] = []
+    watcher.on('change', (evt: BrowserWatcherEvent) => {
+      events.push(evt)
+    })
+
+    const feed = (payload: unknown) => {
+      ;(watcher as unknown as { handleRawLine: (line: string) => void }).handleRawLine(
+        JSON.stringify(payload)
+      )
+    }
+
+    // 1. GitHub Tab A
+    feed({
+      type: 'github_repo',
+      url: 'https://github.com/facebook/react',
+      browser: 'chrome',
+      title: 'facebook/react - Google Chrome'
+    })
+    // 2. Non-GitHub Tab
+    feed({
+      type: 'github_repo',
+      url: '',
+      browser: 'chrome',
+      title: 'Google AI Studio - Google Chrome'
+    })
+    // 3. Return to GitHub Tab A
+    feed({
+      type: 'github_repo',
+      url: 'https://github.com/facebook/react',
+      browser: 'chrome',
+      title: 'facebook/react - Google Chrome'
+    })
+
+    expect(events).toEqual([
+      {
+        type: 'github_repo',
+        url: 'https://github.com/facebook/react',
+        owner: 'facebook',
+        repo: 'react',
+        browser: 'chrome'
+      },
+      { type: 'non_github' },
+      {
+        type: 'github_repo',
+        url: 'https://github.com/facebook/react',
+        owner: 'facebook',
+        repo: 'react',
+        browser: 'chrome'
+      }
+    ])
   })
 })
