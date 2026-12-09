@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import mermaid from 'mermaid'
-import { Workflow } from 'lucide-react'
 
 interface MermaidDiagramProps {
   code: string
@@ -13,7 +12,7 @@ function ensureMermaidInit() {
   if (mermaidInitialized) return
   mermaid.initialize({
     startOnLoad: false,
-    theme: 'dark',
+    theme: 'base',
     securityLevel: 'strict',
     flowchart: {
       htmlLabels: false,
@@ -21,13 +20,14 @@ function ensureMermaidInit() {
     },
     themeVariables: {
       darkMode: true,
-      background: '#0f172a',
-      primaryColor: '#312e81',
-      primaryTextColor: '#f8fafc',
-      primaryBorderColor: '#6366f1',
-      lineColor: '#38bdf8',
-      secondaryColor: '#1e293b',
-      tertiaryColor: '#1e293b',
+      background: '#0A0A0A',
+      primaryColor: '#111111',
+      primaryTextColor: '#EDEDED',
+      primaryBorderColor: '#3F3F46',
+      lineColor: '#71717A',
+      secondaryColor: '#161616',
+      tertiaryColor: '#000000',
+      fontFamily: 'Geist, Inter, sans-serif',
       fontSize: '12px'
     }
   })
@@ -59,7 +59,6 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
           setFailed(false)
         }
       } catch {
-        // Clean up any error SVG element Mermaid may have attached to body
         const stray = document.getElementById(renderId) ?? document.getElementById(`d${renderId}`)
         stray?.remove()
         if (!cancelled) {
@@ -84,14 +83,12 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
 
   return (
     <section className="space-y-2">
-      <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-300">
-        <Workflow className="w-3.5 h-3.5" />
-        <span>Big-Picture Flow</span>
+      <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+        ARCHITECTURE FLOW
       </div>
 
       <div
-        className="rounded-xl bg-slate-900/70 border border-slate-700/60 p-3 overflow-x-auto custom-scrollbar flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
-        // Safe: mermaid runs with securityLevel: 'strict' and htmlLabels: false
+        className="vercel-dot-grid rounded-lg border border-[#242424] p-3.5 overflow-x-auto custom-scrollbar flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
         dangerouslySetInnerHTML={{ __html: svgMarkup }}
       />
     </section>

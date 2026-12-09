@@ -1,13 +1,13 @@
 import { useRef, useState, type PointerEvent } from 'react'
-import { BookOpen } from 'lucide-react'
 
 interface FloatingPillProps {
+  hasActiveRepo: boolean
   onExpand: () => void
 }
 
 const DRAG_THRESHOLD_PX = 5
 
-export function FloatingPill({ onExpand }: FloatingPillProps) {
+export function FloatingPill({ hasActiveRepo, onExpand }: FloatingPillProps) {
   const [isDragging, setIsDragging] = useState(false)
   const dragStateRef = useRef<{
     pointerId: number
@@ -81,7 +81,7 @@ export function FloatingPill({ onExpand }: FloatingPillProps) {
   }
 
   return (
-    <div className="w-full h-full flex items-center justify-center p-1">
+    <div className="w-full h-full flex items-center justify-center">
       <button
         type="button"
         aria-label="Open RepoLens (Ctrl+Shift+G)"
@@ -90,15 +90,37 @@ export function FloatingPill({ onExpand }: FloatingPillProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
-        className={`group relative w-13 h-13 rounded-full flex items-center justify-center
-          bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-500
-          text-white border border-white/25
-          shadow-[0_6px_20px_rgba(79,70,229,0.55)]
-          transition-transform duration-150 focus:outline-none
-          ${isDragging ? 'scale-95 cursor-grabbing' : 'hover:scale-105 active:scale-95 cursor-pointer'}`}
+        className={`relative w-12 h-12 rounded-full flex items-center justify-center
+          bg-[#000000] text-[#FFFFFF]
+          border border-white/22 hover:border-white/55
+          shadow-[0_6px_18px_rgba(0,0,0,0.75)]
+          transition-all duration-150 focus:outline-none
+          ${isDragging ? 'scale-95 cursor-grabbing' : 'hover:scale-[1.04] active:scale-[0.98] cursor-pointer'}`}
       >
-        <span className="absolute inset-0 rounded-full bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-        <BookOpen className="w-6 h-6 relative z-10 drop-shadow-sm" strokeWidth={2.2} />
+        {/* Geometric monochrome RepoLens mark */}
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="none"
+          aria-hidden="true"
+          className="text-white"
+        >
+          <path
+            d="M12 4L20 18.5H4L12 4Z"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+          />
+          <circle cx="12" cy="14" r="2.1" fill="currentColor" />
+        </svg>
+
+        {hasActiveRepo && (
+          <span
+            aria-hidden="true"
+            className="absolute bottom-0 right-0 w-[7px] h-[7px] rounded-full bg-[#22C55E] ring-2 ring-[#000000]"
+          />
+        )}
       </button>
     </div>
   )

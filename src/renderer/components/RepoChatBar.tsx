@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ChevronDown, ChevronUp, Loader2, MessageCircleQuestion, Send } from 'lucide-react'
+import { ArrowUp, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
 import type { RepoChatMessage } from '../../shared/types'
 
 interface RepoChatBarProps {
@@ -72,25 +72,24 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
   }
 
   return (
-    <section className="rounded-xl bg-slate-900/85 border border-slate-700/70 overflow-hidden">
+    <section className="border-t border-[#242424] bg-[#000000] shrink-0">
       <button
         type="button"
         onClick={() => setIsOpen((v) => !v)}
-        className="w-full flex items-center justify-between px-3 py-2.5 bg-slate-800/70 hover:bg-slate-800 transition-colors cursor-pointer"
+        className="geist-focus w-full flex items-center justify-between px-3.5 py-2.5 bg-[#000000] hover:bg-[#0A0A0A] transition-colors cursor-pointer"
       >
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
-          <MessageCircleQuestion className="w-3.5 h-3.5" />
-          <span>Ask a question about this repo</span>
-        </div>
+        <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA]">
+          ASK ABOUT THIS REPO
+        </span>
         {isOpen ? (
-          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+          <ChevronDown className="w-3.5 h-3.5 text-[#71717A]" />
         ) : (
-          <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+          <ChevronUp className="w-3.5 h-3.5 text-[#71717A]" />
         )}
       </button>
 
       {isOpen && (
-        <div className="p-3 space-y-2.5">
+        <div className="px-3.5 pb-3.5 pt-0.5 space-y-2.5">
           {messages.length === 0 && (
             <div className="flex flex-wrap gap-1.5">
               {STARTER_QUESTIONS.map((q) => (
@@ -99,7 +98,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
                   type="button"
                   disabled={isAsking}
                   onClick={() => void sendQuestion(q)}
-                  className="text-left px-2.5 py-1 rounded-full bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/30 text-[11px] text-indigo-100 transition-colors cursor-pointer disabled:opacity-50"
+                  className="geist-focus text-left px-2.5 py-1 rounded-full bg-[#111111] border border-[#242424] hover:border-[#52525B] text-[11px] text-[#A1A1AA] hover:text-[#EDEDED] transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -115,10 +114,10 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
                   className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   <div
-                    className={`max-w-[88%] rounded-xl px-2.5 py-1.5 text-xs leading-relaxed selectable-text ${
+                    className={`max-w-[88%] rounded-lg px-2.5 py-1.5 text-xs leading-relaxed selectable-text ${
                       msg.role === 'user'
-                        ? 'bg-indigo-600/85 text-white'
-                        : 'bg-slate-800 border border-slate-700/70 text-slate-200'
+                        ? 'bg-[#EDEDED] text-[#000000] font-medium'
+                        : 'bg-[#111111] border border-[#242424] text-[#EDEDED]'
                     }`}
                   >
                     {msg.text}
@@ -128,9 +127,9 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
 
               {isAsking && (
                 <div className="flex justify-start">
-                  <div className="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 bg-slate-800 border border-slate-700/70 text-xs text-slate-300">
-                    <Loader2 className="w-3 h-3 animate-spin text-cyan-400" />
-                    <span>Thinking in plain English...</span>
+                  <div className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 bg-[#111111] border border-[#242424] text-xs text-[#A1A1AA]">
+                    <Loader2 className="w-3 h-3 animate-spin text-[#EDEDED]" />
+                    <span>Thinking...</span>
                   </div>
                 </div>
               )}
@@ -139,7 +138,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
           )}
 
           {error && (
-            <div className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[11px] text-rose-200 selectable-text">
+            <div className="rounded-md bg-[#1A0808] border border-[#FF4545]/40 px-2.5 py-1.5 text-[11px] text-[#FF4545] selectable-text">
               {error}
             </div>
           )}
@@ -149,20 +148,20 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask anything about how this works..."
+              placeholder="Ask a follow-up question..."
               disabled={isAsking}
-              className="flex-1 min-w-0 rounded-lg bg-slate-950/85 border border-slate-700 focus:border-indigo-500 focus:outline-none px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500 disabled:opacity-60"
+              className="flex-1 min-w-0 rounded-[6px] bg-[#0A0A0A] border border-[#262626] focus:border-[#EDEDED] focus:outline-none px-2.5 py-1.5 text-xs text-[#EDEDED] placeholder:text-[#71717A] disabled:opacity-60 transition-colors"
             />
             <button
               type="submit"
               disabled={isAsking || !input.trim()}
               aria-label="Send question"
-              className="p-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition-colors cursor-pointer shrink-0"
+              className="geist-focus w-7 h-7 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.98] disabled:opacity-40 text-[#000000] flex items-center justify-center transition-all cursor-pointer shrink-0"
             >
               {isAsking ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Send className="w-3.5 h-3.5" />
+                <ArrowUp className="w-3.5 h-3.5" strokeWidth={2.2} />
               )}
             </button>
           </form>

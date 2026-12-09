@@ -1,4 +1,4 @@
-import { CheckCircle2, Loader2 } from 'lucide-react'
+import { Check } from 'lucide-react'
 import type { AnalysisProgressEvent, AnalysisProgressStage } from '../../shared/types'
 
 interface LoadingProgressProps {
@@ -6,10 +6,10 @@ interface LoadingProgressProps {
 }
 
 const STAGES: { key: AnalysisProgressStage; label: string }[] = [
-  { key: 'parsing', label: 'Validating GitHub repository link' },
-  { key: 'metadata', label: 'Checking repository & latest commit' },
-  { key: 'files', label: 'Selecting & reading key source files' },
-  { key: 'synthesizing', label: 'Writing plain-English walkthrough' }
+  { key: 'parsing', label: 'Connecting to GitHub' },
+  { key: 'metadata', label: 'Reading repository metadata' },
+  { key: 'files', label: 'Filtering source tree' },
+  { key: 'synthesizing', label: 'Synthesizing plain-English guide' }
 ]
 
 export function LoadingProgress({ progress }: LoadingProgressProps) {
@@ -20,33 +20,37 @@ export function LoadingProgress({ progress }: LoadingProgressProps) {
   )
 
   return (
-    <div className="rounded-xl bg-slate-800/70 border border-slate-700/70 p-4 space-y-3">
-      <div className="flex items-center gap-2.5 text-sm font-medium text-indigo-300">
-        <Loader2 className="w-4 h-4 animate-spin text-cyan-400 shrink-0" />
-        <span>{progress?.message ?? 'Starting analysis...'}</span>
+    <div className="rounded-lg bg-[#0A0A0A] border border-[#242424] p-4 space-y-3.5">
+      <div className="flex items-center gap-2.5">
+        <span className="w-3.5 h-3.5 rounded-full border-2 border-[#EDEDED] border-t-transparent animate-spin shrink-0" />
+        <span className="font-mono text-xs font-medium text-[#EDEDED]">
+          {progress?.message ?? 'Starting analysis'}
+        </span>
       </div>
 
-      <div className="space-y-2 pt-1">
+      <div className="border-t border-[#242424] pt-3 space-y-2.5">
         {STAGES.map((stage, idx) => {
           const isDone = idx < activeIndex
           const isCurrent = idx === activeIndex
           return (
-            <div key={stage.key} className="flex items-center gap-2.5 text-xs">
+            <div key={stage.key} className="flex items-center gap-2.5">
               {isDone ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="w-4 h-4 rounded-full bg-[#111111] border border-[#22C55E]/50 flex items-center justify-center shrink-0">
+                  <Check className="w-2.5 h-2.5 text-[#22C55E]" strokeWidth={2.5} />
+                </span>
               ) : isCurrent ? (
-                <span className="w-3.5 h-3.5 rounded-full border-2 border-cyan-400 border-t-transparent animate-spin shrink-0" />
+                <span className="w-4 h-4 rounded-full border-2 border-[#EDEDED] border-t-transparent animate-spin shrink-0" />
               ) : (
-                <span className="w-3.5 h-3.5 rounded-full border border-slate-600 shrink-0" />
+                <span className="w-4 h-4 rounded-full border border-[#242424] bg-[#000000] shrink-0" />
               )}
               <span
-                className={
+                className={`font-mono text-xs ${
                   isDone
-                    ? 'text-slate-300'
+                    ? 'text-[#A1A1AA]'
                     : isCurrent
-                      ? 'text-white font-medium'
-                      : 'text-slate-500'
-                }
+                      ? 'text-[#EDEDED] font-medium'
+                      : 'text-[#71717A]'
+                }`}
               >
                 {stage.label}
               </span>

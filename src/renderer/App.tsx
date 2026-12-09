@@ -58,7 +58,12 @@ export default function App() {
   }
 
   if (!windowState.isExpanded) {
-    return <FloatingPill onExpand={handleExpand} />
+    return (
+      <FloatingPill
+        hasActiveRepo={Boolean(windowState.activeRepo)}
+        onExpand={handleExpand}
+      />
+    )
   }
 
   return (

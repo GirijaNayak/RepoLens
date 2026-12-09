@@ -2,20 +2,14 @@ import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
-  BookOpen,
-  Clock,
+  ArrowRight,
   ExternalLink,
-  Globe,
   KeyRound,
-  Layers,
-  Lightbulb,
   Minus,
   Pin,
   PinOff,
   RefreshCw,
   Settings,
-  Sparkles,
-  Users,
   X
 } from 'lucide-react'
 import type {
@@ -96,7 +90,6 @@ export function ExpandedPanel({
     }
   }, [openSettingsSignal])
 
-  // Clear banner dismissal if the user switches to yet another repo
   useEffect(() => {
     if (activeRepo && activeRepo.normalizedUrl !== dismissedBannerRepoUrl) {
       setDismissedBannerRepoUrl(null)
@@ -121,7 +114,7 @@ export function ExpandedPanel({
     setLastRequestedUrl(targetUrl)
     setError(null)
     setIsLoading(true)
-    setProgress({ stage: 'parsing', message: 'Checking repository link...' })
+    setProgress({ stage: 'parsing', message: 'Connecting to GitHub' })
 
     try {
       const response = await window.repoLens.analyzeRepo({
@@ -183,16 +176,49 @@ export function ExpandedPanel({
 
   return (
     <div className="relative w-full h-full p-2">
-      <div className="w-full h-full rounded-2xl bg-slate-950/92 backdrop-blur-xl border border-slate-700/80 shadow-[0_20px_50px_rgba(2,6,23,0.75)] flex flex-col overflow-hidden text-slate-100">
-        {/* Custom Draggable Titlebar */}
-        <header className="app-drag flex items-center justify-between px-3.5 py-2.5 bg-slate-900/90 border-b border-slate-800/90 shrink-0">
+      <div className="w-full h-full rounded-xl bg-[#0A0A0A] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-[#EDEDED]">
+        {/* Pure Black Draggable Header Bar (44px) */}
+        <header className="app-drag h-[44px] flex items-center justify-between px-3.5 bg-[#000000] border-b border-[#242424] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 flex items-center justify-center shadow-sm shrink-0">
-              <BookOpen className="w-3.5 h-3.5 text-white" strokeWidth={2.3} />
-            </div>
-            <span className="text-xs font-semibold tracking-tight text-white truncate">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+              className="text-[#FFFFFF] shrink-0"
+            >
+              <path
+                d="M12 4L20 18.5H4L12 4Z"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              />
+              <circle cx="12" cy="14" r="2" fill="currentColor" />
+            </svg>
+            <span className="text-[13px] font-semibold tracking-[-0.02em] text-[#EDEDED] truncate">
               RepoLens
             </span>
+
+            {analysis && !isLoading && (
+              <div className="app-no-drag flex items-center gap-1.5 min-w-0">
+                <span className="text-[#3F3F46] font-mono text-xs">/</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnalysis(null)
+                    setError(null)
+                    refreshHistory()
+                  }}
+                  title="Back to Home"
+                  aria-label="Back to Home"
+                  className="geist-focus inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616] transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  <span>Back</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="app-no-drag flex items-center gap-1">
@@ -209,13 +235,17 @@ export function ExpandedPanel({
                   ? 'Pinned — stays visible across all tabs'
                   : 'Unpinned — auto-hides when you switch tabs'
               }
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`geist-focus w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                 isPinned
-                  ? 'text-cyan-300 bg-cyan-500/15 hover:bg-cyan-500/25'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  ? 'bg-[#242424] text-[#EDEDED]'
+                  : 'text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616]'
               }`}
             >
-              {isPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+              {isPinned ? (
+                <Pin className="w-3.5 h-3.5 fill-[#EDEDED]" />
+              ) : (
+                <PinOff className="w-3.5 h-3.5" />
+              )}
             </button>
 
             <button
@@ -223,10 +253,10 @@ export function ExpandedPanel({
               onClick={() => setSettingsOpen(true)}
               title="Settings (Gemini API Key)"
               aria-label="Open settings"
-              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`geist-focus w-7 h-7 rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                 showMissingKeyBanner
-                  ? 'text-amber-300 bg-amber-500/15 hover:bg-amber-500/25'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  ? 'bg-[#1A1205] text-[#F5A623] border border-[#F5A623]/40'
+                  : 'text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616]'
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
@@ -237,38 +267,38 @@ export function ExpandedPanel({
               onClick={onCollapse}
               title="Collapse to floating pill"
               aria-label="Collapse panel"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="geist-focus w-7 h-7 rounded-md flex items-center justify-center text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616] transition-colors cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
           </div>
         </header>
 
-        {/* Non-intrusive banner when user switches browser tabs while reading another repo */}
+        {/* Non-intrusive New Repo Detected Banner */}
         {showNewRepoBanner && activeRepo && (
-          <div className="px-3.5 py-2 bg-indigo-500/15 border-b border-indigo-400/35 flex items-center justify-between gap-2 shrink-0">
-            <p className="text-[11px] text-slate-200 truncate">
-              Detected new repo:{' '}
-              <span className="font-semibold text-white">
+          <div className="px-3.5 py-2 bg-[#111111] border-b border-[#242424] flex items-center justify-between gap-2 shrink-0">
+            <p className="text-[11px] text-[#A1A1AA] truncate">
+              Detected:{' '}
+              <span className="font-mono font-medium text-[#EDEDED]">
                 {activeRepo.owner}/{activeRepo.repo}
               </span>
             </p>
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   setDismissedBannerRepoUrl(activeRepo.normalizedUrl)
                   void runAnalysis(activeRepo.normalizedUrl, false)
                 }}
-                className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                className="geist-focus px-2.5 py-1 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[11px] font-medium text-[#000000] transition-all cursor-pointer"
               >
-                Summarize Now
+                Switch &amp; Summarize
               </button>
               <button
                 type="button"
                 onClick={() => setDismissedBannerRepoUrl(activeRepo.normalizedUrl)}
                 aria-label="Dismiss new repo banner"
-                className="p-1 rounded-md text-slate-400 hover:text-white cursor-pointer"
+                className="geist-focus p-1 rounded text-[#71717A] hover:text-[#EDEDED] cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -277,331 +307,318 @@ export function ExpandedPanel({
         )}
 
         {/* Scrollable Content Area */}
-        <main className="flex-1 overflow-y-auto custom-scrollbar px-3.5 py-3 space-y-4">
-          {showMissingKeyBanner && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 space-y-2.5">
-              <div className="flex items-start gap-2">
-                <KeyRound className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <h3 className="text-xs font-semibold text-amber-200">
-                    Gemini API Key Needed
-                  </h3>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Add your Gemini API Key to start summarizing repositories.
-                  </p>
+        <main className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
+          <div className="px-3.5 py-3.5 space-y-4 flex-1">
+            {showMissingKeyBanner && (
+              <div className="rounded-lg bg-[#1A1205] border border-[#F5A623]/40 p-3.5 space-y-2.5">
+                <div className="flex items-start gap-2.5">
+                  <KeyRound className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <h3 className="text-xs font-semibold text-[#F5A623]">
+                      Gemini API Key Required
+                    </h3>
+                    <p className="text-xs text-[#EDEDED]/90 leading-relaxed">
+                      Add your Gemini API Key to start summarizing repositories.
+                    </p>
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center gap-2 pl-6">
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(true)}
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Open Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openExternal('https://aistudio.google.com/apikey')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-cyan-300 transition-colors cursor-pointer"
-                >
-                  <span>Get API Key</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {isLoading && <LoadingProgress progress={progress} />}
-
-          {error && !isLoading && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 p-3.5 space-y-2.5">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <p className="text-xs text-rose-100 leading-relaxed selectable-text">
-                  {error.message}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 pl-6">
-                {error.code === 'LLM_ERROR' && lastRequestedUrl && (
-                  <button
-                    type="button"
-                    onClick={() => void runAnalysis(lastRequestedUrl, true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-medium text-rose-100 cursor-pointer"
-                  >
-                    <RefreshCw className="w-3 h-3" />
-                    <span>Retry</span>
-                  </button>
-                )}
-                {(error.code === 'MISSING_API_KEY' ||
-                  error.message.toLowerCase().includes('api key')) && (
+                <div className="flex items-center gap-2 pl-6">
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-white cursor-pointer"
+                    className="geist-focus px-3 py-1.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#000000] text-xs font-medium transition-colors cursor-pointer"
                   >
-                    <Settings className="w-3 h-3" />
-                    <span>Open Settings</span>
+                    Open Settings
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setError(null)}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
-                >
-                  Back
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => openExternal('https://aistudio.google.com/apikey')}
+                    className="geist-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] bg-[#0A0A0A] hover:bg-[#1A1A1A] border border-[#262626] hover:border-[#3F3F46] text-xs text-[#EDEDED] transition-colors cursor-pointer"
+                  >
+                    <span>Get API Key</span>
+                    <ExternalLink className="w-3 h-3 text-[#71717A]" />
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
 
-          {!isLoading && !analysis && !error && (
-            <div className="space-y-4">
-              {/* Active Repository Card */}
-              <section className="rounded-2xl bg-gradient-to-br from-indigo-500/15 via-slate-900 to-cyan-500/10 border border-indigo-400/35 p-4 space-y-3">
-                {activeRepo ? (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[11px] font-medium text-cyan-200">
-                        <Globe className="w-3 h-3" />
-                        <span>Active in browser</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openExternal(activeRepo.normalizedUrl)}
-                        title="Open on GitHub"
-                        className="text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+            {isLoading && <LoadingProgress progress={progress} />}
 
-                    <div className="space-y-1">
-                      <div className="text-base font-bold text-white font-mono truncate">
-                        {activeRepo.owner}/{activeRepo.repo}
-                      </div>
-                      <p className="text-xs text-slate-300 leading-relaxed">
-                        Ready to translate this repository into plain English with a real-world
-                        analogy, step-by-step story, and flow diagram.
-                      </p>
-                    </div>
+            {error && !isLoading && (
+              <div className="rounded-lg bg-[#1A0808] border border-[#FF4545]/40 p-3.5 space-y-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-[#FF4545] shrink-0 mt-0.5" />
+                  <p className="text-xs text-[#EDEDED] leading-relaxed selectable-text">
+                    {error.message}
+                  </p>
+                </div>
 
+                <div className="flex items-center gap-2 pl-6">
+                  {error.code === 'LLM_ERROR' && lastRequestedUrl && (
                     <button
                       type="button"
-                      onClick={() => void runAnalysis(activeRepo.normalizedUrl, false)}
-                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-xs font-semibold text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+                      onClick={() => void runAnalysis(lastRequestedUrl, true)}
+                      className="geist-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] text-xs font-medium text-[#000000] cursor-pointer"
                     >
-                      <Sparkles className="w-4 h-4" />
-                      <span>Summarize This Repo</span>
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Retry</span>
                     </button>
-                  </>
-                ) : (
-                  <div className="py-2 text-center space-y-2">
-                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center mx-auto">
-                      <Globe className="w-5 h-5 text-cyan-300" />
-                    </div>
-                    <h2 className="text-sm font-semibold text-white">
-                      No GitHub repository tab active
-                    </h2>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      Open any public GitHub repository in Chrome, Edge, Brave, Firefox, Arc,
-                      Opera, or Vivaldi — or pick a recent summary below.
-                    </p>
-                  </div>
-                )}
-              </section>
+                  )}
+                  {(error.code === 'MISSING_API_KEY' ||
+                    error.message.toLowerCase().includes('api key')) && (
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(true)}
+                      className="geist-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#111111] hover:bg-[#1A1A1A] border border-[#262626] hover:border-[#3F3F46] text-xs font-medium text-[#EDEDED] cursor-pointer"
+                    >
+                      <Settings className="w-3 h-3" />
+                      <span>Open Settings</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setError(null)}
+                    className="geist-focus px-2.5 py-1.5 rounded-[6px] bg-[#0A0A0A] hover:bg-[#1A1A1A] border border-[#262626] hover:border-[#3F3F46] text-xs text-[#A1A1AA] hover:text-[#EDEDED] cursor-pointer"
+                  >
+                    Back
+                  </button>
+                </div>
+              </div>
+            )}
 
-              {/* Recent Repos History */}
-              {history.length > 0 && (
-                <section className="space-y-2">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    <Clock className="w-3 h-3" />
-                    <span>Recent Repos</span>
-                  </div>
-                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto custom-scrollbar pr-0.5">
-                    {history.map((item) => (
-                      <div
-                        key={item.cacheKey}
-                        className="group relative flex items-center justify-between gap-2 rounded-xl bg-slate-900/75 hover:bg-slate-800/85 border border-slate-800 hover:border-indigo-500/40 px-3 py-2 transition-colors"
-                      >
+            {!isLoading && !analysis && !error && (
+              <div className="space-y-5">
+                {/* Vercel Hero Card */}
+                <section className="vercel-grid-surface rounded-xl bg-[#0A0A0A] border border-[#242424] p-4">
+                  <div className="relative z-10 space-y-3.5">
+                    {activeRepo ? (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#000000] border border-[#242424] font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse" />
+                            <span>ACTIVE IN BROWSER</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openExternal(activeRepo.normalizedUrl)}
+                            title="Open repository on GitHub"
+                            className="geist-focus p-1 rounded text-[#71717A] hover:text-[#0070F3] transition-colors cursor-pointer"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <h2 className="font-mono text-xl tracking-[-0.02em] leading-tight truncate">
+                            <span className="text-[#71717A] font-normal">
+                              {activeRepo.owner} /{' '}
+                            </span>
+                            <span className="text-[#FFFFFF] font-semibold">
+                              {activeRepo.repo}
+                            </span>
+                          </h2>
+                          <p className="text-xs text-[#A0A0A0] leading-relaxed">
+                            Generate a plain-English guide, analogy, and flow diagram.
+                          </p>
+                        </div>
+
                         <button
                           type="button"
-                          onClick={() => void handleLoadHistoryItem(item)}
-                          className="flex-1 min-w-0 text-left cursor-pointer"
+                          onClick={() => void runAnalysis(activeRepo.normalizedUrl, false)}
+                          className="geist-focus w-full py-2.5 px-4 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-xs font-medium text-[#000000] flex items-center justify-center gap-2 transition-all cursor-pointer"
                         >
-                          <div className="text-xs font-semibold text-cyan-300 truncate">
-                            {item.owner}/{item.repo}
-                          </div>
-                          <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                            {item.oneLiner}
-                          </div>
+                          <span>Summarize Repository</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            void handleDeleteHistoryItem(item.cacheKey)
-                          }}
-                          title="Remove from history"
-                          aria-label={`Remove ${item.owner}/${item.repo} from history`}
-                          className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded-md text-slate-500 hover:text-rose-300 hover:bg-slate-700/70 transition-opacity cursor-pointer shrink-0"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                      </>
+                    ) : (
+                      <div className="py-3 space-y-2">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#000000] border border-[#242424] font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#3F3F46]" />
+                          <span>STANDBY</span>
+                        </span>
+                        <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-[#EDEDED]">
+                          No GitHub repository tab active
+                        </h2>
+                        <p className="text-xs text-[#8F8F8F] leading-relaxed">
+                          Open any public GitHub repository in your browser, or select a recent
+                          summary below.
+                        </p>
                       </div>
-                    ))}
+                    )}
                   </div>
                 </section>
-              )}
-            </div>
-          )}
 
-          {!isLoading && analysis && (
-            <div className="space-y-4 pb-2">
-              {/* Repo Metadata & Badges */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAnalysis(null)
-                        setError(null)
-                        refreshHistory()
-                      }}
-                      title="Back to Active Repo & Recent"
-                      aria-label="Back to Active Repo & Recent"
-                      className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                    </button>
+                {/* Recent Repos List (Vercel hairline container) */}
+                {history.length > 0 && (
+                  <section className="space-y-2">
+                    <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+                      RECENT REPOSITORIES
+                    </div>
+                    <div className="rounded-lg border border-[#242424] bg-[#111111] divide-y divide-[#242424] max-h-[245px] overflow-y-auto custom-scrollbar">
+                      {history.map((item) => (
+                        <div
+                          key={item.cacheKey}
+                          className="group relative flex items-center justify-between gap-2 px-3 py-2.5 hover:bg-[#161616] active:bg-[#1C1C1C] transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => void handleLoadHistoryItem(item)}
+                            className="geist-focus flex-1 min-w-0 text-left cursor-pointer rounded"
+                          >
+                            <div className="font-mono text-xs font-medium text-[#EDEDED] truncate">
+                              {item.owner}/{item.repo}
+                            </div>
+                            <div className="text-[11px] text-[#8F8F8F] truncate mt-0.5">
+                              {item.oneLiner}
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              void handleDeleteHistoryItem(item.cacheKey)
+                            }}
+                            title="Remove from history"
+                            aria-label={`Remove ${item.owner}/${item.repo} from history`}
+                            className="geist-focus opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[#71717A] hover:text-[#FF4545] hover:bg-[#242424] transition-opacity cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {!isLoading && analysis && (
+              <div className="space-y-5 pb-1">
+                {/* Results Header & One-Liner Hero */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() =>
                         openExternal(`https://github.com/${analysis.owner}/${analysis.repo}`)
                       }
-                      className="inline-flex items-center gap-1.5 text-xs font-mono text-cyan-300 hover:text-cyan-200 truncate cursor-pointer"
+                      className="geist-focus inline-flex items-center gap-1.5 font-mono text-xs text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
                     >
                       <span className="truncate">
                         {analysis.owner}/{analysis.repo}
                       </span>
                       <ExternalLink className="w-3 h-3 shrink-0" />
                     </button>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {analysis.analysisMode === 'map_only' && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-[10px] font-medium text-amber-200">
-                        High-Level Map (Large Repo)
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="px-2 py-0.5 rounded bg-[#111111] border border-[#242424] font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                        {analysis.analysisMode === 'map_only' ? 'MAP ONLY' : 'FULL ANALYSIS'}
                       </span>
-                    )}
-                    {analysis.cached && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] font-medium text-slate-300">
-                        Cached
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void runAnalysis(
-                          `https://github.com/${analysis.owner}/${analysis.repo}`,
-                          true
-                        )
-                      }
-                      title="Re-analyze fresh from GitHub"
-                      aria-label="Refresh repository analysis"
-                      className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-gradient-to-br from-indigo-500/15 via-slate-900 to-cyan-500/10 border border-indigo-400/30 p-3.5 space-y-1.5 selectable-text">
-                  <h1 className="text-base font-bold text-white leading-tight">
-                    {analysis.result.project_name}
-                  </h1>
-                  <p className="text-xs text-slate-200 leading-relaxed">
-                    {analysis.result.one_liner}
-                  </p>
-                </div>
-              </div>
-
-              {/* Everyday Analogy */}
-              <section className="rounded-xl bg-slate-800/60 border border-slate-700/60 p-3.5 space-y-1.5 selectable-text">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-violet-300">
-                  <Lightbulb className="w-3.5 h-3.5" />
-                  <span>Everyday Analogy</span>
-                </div>
-                <h3 className="text-xs font-semibold text-white">
-                  {analysis.result.everyday_analogy.title}
-                </h3>
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  {analysis.result.everyday_analogy.explanation}
-                </p>
-              </section>
-
-              {/* Who Is This For */}
-              <section className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Who Is This For?</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5 selectable-text">
-                  {analysis.result.who_is_this_for.map((persona, idx) => (
-                    <span
-                      key={idx}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-100"
-                    >
-                      {persona}
-                    </span>
-                  ))}
-                </div>
-              </section>
-
-              {/* Key Capabilities */}
-              <section className="space-y-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sky-300">
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>What It Can Do</span>
-                </div>
-                <div className="space-y-1.5 selectable-text">
-                  {analysis.result.key_capabilities.map((cap, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-lg bg-slate-800/50 border border-slate-700/50 px-3 py-2"
-                    >
-                      <div className="text-xs font-semibold text-white">{cap.title}</div>
-                      <div className="text-xs text-slate-300 leading-relaxed mt-0.5">
-                        {cap.plain_description}
-                      </div>
+                      {analysis.cached && (
+                        <span className="px-2 py-0.5 rounded bg-[#111111] border border-[#242424] font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                          CACHED
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runAnalysis(
+                            `https://github.com/${analysis.owner}/${analysis.repo}`,
+                            true
+                          )
+                        }
+                        title="Re-analyze"
+                        aria-label="Re-analyze repository"
+                        className="geist-focus p-1 rounded bg-[#0A0A0A] hover:bg-[#1A1A1A] border border-[#262626] hover:border-[#3F3F46] text-[#8F8F8F] hover:text-[#EDEDED] transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                      </button>
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="space-y-1.5 selectable-text">
+                    <h1 className="text-sm font-semibold tracking-[-0.02em] text-[#A1A1AA]">
+                      {analysis.result.project_name}
+                    </h1>
+                    <p className="text-[17px] leading-snug font-medium tracking-[-0.02em] text-[#EDEDED]">
+                      {analysis.result.one_liner}
+                    </p>
+                  </div>
                 </div>
-              </section>
 
-              {/* Walkthrough Story */}
-              <WalkthroughStepper
-                walkthrough={analysis.result.walkthrough_example}
-                owner={analysis.owner}
-                repo={analysis.repo}
-                defaultBranch={analysis.defaultBranch}
-                onOpenExternal={openExternal}
-              />
+                {/* Everyday Analogy Callout (left-accented) */}
+                <section className="rounded-lg bg-[#111111] border border-[#242424] border-l-2 border-l-[#EDEDED] p-3.5 space-y-1.5 selectable-text">
+                  <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
+                    ANALOGY
+                  </div>
+                  <h3 className="text-xs font-semibold text-[#EDEDED]">
+                    {analysis.result.everyday_analogy.title}
+                  </h3>
+                  <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                    {analysis.result.everyday_analogy.explanation}
+                  </p>
+                </section>
 
-              {/* Mermaid Diagram (hides gracefully on bad syntax) */}
-              <MermaidDiagram code={analysis.result.mermaid_diagram} />
+                {/* Who Is This For */}
+                <section className="space-y-2">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+                    WHO IS THIS FOR
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 selectable-text">
+                    {analysis.result.who_is_this_for.map((persona, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2.5 py-1 rounded-full bg-[#111111] border border-[#262626] text-xs text-[#A1A1AA]"
+                      >
+                        {persona}
+                      </span>
+                    ))}
+                  </div>
+                </section>
 
-              {/* Jargon Translator */}
-              <JargonGlossary terms={analysis.result.jargon_translator} />
+                {/* Key Capabilities */}
+                <section className="space-y-2">
+                  <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+                    KEY CAPABILITIES
+                  </div>
+                  <div className="rounded-lg border border-[#242424] bg-[#111111] divide-y divide-[#242424] selectable-text">
+                    {analysis.result.key_capabilities.map((cap, idx) => (
+                      <div key={idx} className="px-3 py-2.5">
+                        <div className="text-xs font-semibold text-[#EDEDED]">{cap.title}</div>
+                        <div className="text-xs text-[#A1A1AA] leading-relaxed mt-0.5">
+                          {cap.plain_description}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
 
-              {/* Plain-English Follow-Up Q&A */}
-              <RepoChatBar
-                owner={analysis.owner}
-                repo={analysis.repo}
-                commitSha={analysis.commitSha}
-              />
-            </div>
+                {/* Walkthrough Story */}
+                <WalkthroughStepper
+                  walkthrough={analysis.result.walkthrough_example}
+                  owner={analysis.owner}
+                  repo={analysis.repo}
+                  defaultBranch={analysis.defaultBranch}
+                  onOpenExternal={openExternal}
+                />
+
+                {/* Mermaid Diagram */}
+                <MermaidDiagram code={analysis.result.mermaid_diagram} />
+
+                {/* Jargon Translator */}
+                <JargonGlossary terms={analysis.result.jargon_translator} />
+              </div>
+            )}
+          </div>
+
+          {/* Docked Q&A Footer on #000000 */}
+          {!isLoading && analysis && (
+            <RepoChatBar
+              owner={analysis.owner}
+              repo={analysis.repo}
+              commitSha={analysis.commitSha}
+            />
           )}
         </main>
       </div>
