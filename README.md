@@ -1,13 +1,20 @@
 # RepoLens
 
-**RepoLens** is a context-aware, always-on-top floating desktop assistant that stays completely hidden until you open a GitHub repository in your browser — then lets you summarize it in plain English with a single click.
+**RepoLens** is a context-aware, always-on-top floating desktop assistant that stays completely hidden until you open a public GitHub page in your browser — then adapts to explain repositories, pull requests, issues, or individual code files in plain English with one click.
 
 ## How It Works
 
 1. **Zero Clutter:** RepoLens stays hidden in your system tray while you work in other apps or browse non-GitHub pages.
-2. **Automatic Browser Detection:** Open any public GitHub repository in Chrome, Edge, Brave, Firefox, Opera, Vivaldi, or Arc (plus Safari on macOS), and the floating RepoLens pill automatically appears without stealing focus.
-3. **One-Click Plain-English Guide:** Click the pill and press **Summarize This Repo** to get a jargon-free summary, everyday analogy, step-by-step story walkthrough with clickable source file links, Mermaid flow diagram, Jargon Translator, and follow-up Q&A.
-4. **Recent Repos History:** Reopen any previously summarized repository instantly from your local commit-SHA cache.
+2. **Automatic Browser Detection:** Open any public GitHub page in a supported browser and the floating RepoLens pill appears without stealing focus.
+3. **Sub-Page Context Modes:**
+   - **Repositories:** Plain-English summary, everyday analogy, target personas, key capabilities, step-by-step walkthrough with clickable source links, interactive Mermaid flow diagram (click to expand to `560×640` with zoom & pan), Jargon Translator, and follow-up Q&A.
+   - **Pull Requests (`/pull/{id}`):** What changed with clickable file links, why it matters, risk flags (`Low` / `Medium` / `High`), bottom-line verdict, and PR-specific Q&A.
+   - **Issues (`/issues/{id}`):** Core problem, workarounds & solutions, key perspectives, current status summary, and issue-specific Q&A.
+   - **Single Code Files (`/blob/{ref}/{path}`):** Plain-English breakdown, everyday analogy, how it fits into the project, key parts, connections, and file-specific Q&A.
+4. **Smart Pin / Unpin:**
+   - **Pinned:** Keeps the `360×520` panel visible across all tabs and applications.
+   - **Unpinned:** Auto-hides when you switch to a non-GitHub tab and restores immediately when you return to GitHub.
+5. **Local History & Caching:** Reopen previously analyzed repositories, PRs, issues, or files instantly from local cache.
 
 ## Supported Browsers
 
@@ -17,7 +24,7 @@
 ## Prerequisites
 
 - **Node.js 20+** (Node.js 22+ recommended)
-- **Gemini API Key only** (get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it in **Open Settings** from the system tray — no GitHub token required)
+- **An AI API Key** — supports **Google Gemini** (default `gemini-3.5-flash-lite`), **OpenAI**, **Anthropic Claude**, **Groq**, **OpenRouter**, or any **Custom (OpenAI-Compatible)** endpoint (including local Ollama). Pasting a key in **Open Settings** auto-detects the provider. No GitHub token is required.
 
 ## Commands
 
@@ -44,10 +51,10 @@ npm run dist:mac
 
 ## Shortcuts & System Tray
 
-- **Global Shortcut:** Press `Ctrl+Shift+G` (Windows/Linux) or `Cmd+Shift+G` (macOS) to show/hide RepoLens anytime (opens Settings automatically if your Gemini API key isn't configured yet).
+- **Global Shortcut:** Press `Ctrl+Shift+G` (Windows/Linux) or `Cmd+Shift+G` (macOS) to show or hide RepoLens anytime (opens Settings automatically if no API key is configured yet).
 - **System Tray Menu:**
-  - `Open Settings` — opens Settings directly so you can enter your Gemini API Key
+  - `Open Settings` — opens Settings directly to configure your AI provider and API key
   - `Show / Hide RepoLens (Ctrl/Cmd+Shift+G)`
   - `Reset Pill Position` — moves the floating pill back to the bottom-right corner
-  - `Clear Local Cache` — clears cached repository analyses
+  - `Clear Local Cache` — clears cached analyses
   - `Quit RepoLens`
