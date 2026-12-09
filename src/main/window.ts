@@ -13,9 +13,9 @@ import {
 
 const currentDir = dirname(fileURLToPath(import.meta.url))
 
-export const PILL_SIZE = 64
-export const PANEL_WIDTH = 460
-export const PANEL_HEIGHT = 680
+export const PILL_SIZE = 56
+export const PANEL_WIDTH = 360
+export const PANEL_HEIGHT = 520
 const EDGE_MARGIN = 24
 const CLAMP_PADDING = 8
 const PILL_HIDE_DEBOUNCE_MS = 500

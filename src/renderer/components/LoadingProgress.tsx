@@ -20,15 +20,15 @@ export function LoadingProgress({ progress }: LoadingProgressProps) {
   )
 
   return (
-    <div className="rounded-lg bg-[#0A0A0A] border border-[#242424] p-4 space-y-3.5">
-      <div className="flex items-center gap-2.5">
+    <div className="rounded-lg bg-[#0A0A0A] border border-[#242424] p-3.5 space-y-3">
+      <div className="flex items-center gap-2">
         <span className="w-3.5 h-3.5 rounded-full border-2 border-[#EDEDED] border-t-transparent animate-spin shrink-0" />
         <span className="font-mono text-xs font-medium text-[#EDEDED]">
           {progress?.message ?? 'Starting analysis'}
         </span>
       </div>
 
-      <div className="border-t border-[#242424] pt-3 space-y-2.5">
+      <div className="border-t border-[#242424] pt-2.5 space-y-2">
         {STAGES.map((stage, idx) => {
           const isDone = idx < activeIndex
           const isCurrent = idx === activeIndex

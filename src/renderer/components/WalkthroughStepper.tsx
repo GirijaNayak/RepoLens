@@ -25,24 +25,23 @@ export function WalkthroughStepper({
   onOpenExternal
 }: WalkthroughStepperProps) {
   return (
-    <section className="space-y-3">
-      <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+    <section className="space-y-2">
+      <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
         STEP-BY-STEP WALKTHROUGH
       </div>
 
-      <div className="rounded-lg bg-[#111111] border border-[#242424] p-3 space-y-1 selectable-text">
+      <div className="rounded-lg bg-[#111111] border border-[#242424] p-2.5 space-y-1 selectable-text">
         <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
           SCENARIO
         </div>
         <p className="text-xs text-[#EDEDED] leading-relaxed">{walkthrough.scenario}</p>
       </div>
 
-      {/* Vercel deployment-log timeline */}
-      <div className="relative pl-6 space-y-2.5">
-        {/* Continuous vertical 1px rail */}
+      {/* Slimmer Vercel deployment-log timeline */}
+      <div className="relative pl-6 space-y-2">
         <div
           aria-hidden="true"
-          className="absolute left-[11px] top-3 bottom-3 w-px bg-[#242424]"
+          className="absolute left-[9px] top-2.5 bottom-2.5 w-px bg-[#242424]"
         />
 
         {walkthrough.steps.map((step, index) => {
@@ -54,25 +53,24 @@ export function WalkthroughStepper({
 
           return (
             <div key={`${step.step_number}-${index}`} className="relative">
-              {/* Circular monospace step badge on rail */}
-              <span className="absolute -left-6 top-2.5 w-[22px] h-[22px] rounded-full bg-[#000000] border border-[#333333] font-mono text-[10px] font-medium text-[#EDEDED] flex items-center justify-center">
+              <span className="absolute -left-6 top-2 w-5 h-5 rounded-full bg-[#000000] border border-[#333333] font-mono text-[9px] font-medium text-[#EDEDED] flex items-center justify-center">
                 {stepLabel}
               </span>
 
-              <div className="rounded-lg bg-[#111111] border border-[#242424] p-3 space-y-2 selectable-text">
+              <div className="rounded-lg bg-[#111111] border border-[#242424] p-2.5 space-y-1.5 selectable-text">
                 <h4 className="text-xs font-semibold tracking-[-0.01em] text-[#EDEDED] leading-snug">
                   {step.title}
                 </h4>
 
-                <div className="space-y-1.5 text-xs leading-relaxed">
+                <div className="space-y-1 text-xs leading-relaxed">
                   <div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
                       What happens:
                     </span>
                     <span className="text-[#EDEDED]">{step.what_happens}</span>
                   </div>
                   <div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#71717A] mr-1">
                       Behind the scenes:
                     </span>
                     <span className="text-[#A1A1AA]">{step.behind_the_scenes}</span>
@@ -85,7 +83,7 @@ export function WalkthroughStepper({
                       type="button"
                       onClick={() => onOpenExternal(sourceUrl)}
                       title={`Open ${step.source_file} on GitHub`}
-                      className="geist-focus inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#000000] border border-[#262626] hover:border-[#52525B] text-[11px] font-mono text-[#A1A1AA] hover:text-[#0070F3] transition-colors cursor-pointer max-w-full"
+                      className="geist-focus inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#000000] border border-[#262626] hover:border-[#52525B] text-[11px] font-mono text-[#A1A1AA] hover:text-[#0070F3] transition-colors cursor-pointer max-w-full"
                     >
                       <FileCode2 className="w-3 h-3 shrink-0 text-[#71717A]" />
                       <span className="truncate">{step.source_file}</span>
@@ -98,13 +96,12 @@ export function WalkthroughStepper({
           )
         })}
 
-        {/* Final result anchored at bottom of timeline */}
         <div className="relative">
-          <span className="absolute -left-6 top-2.5 w-[22px] h-[22px] rounded-full bg-[#000000] border border-[#242424] flex items-center justify-center">
-            <CheckCircle2 className="w-3.5 h-3.5 text-[#22C55E]" />
+          <span className="absolute -left-6 top-2 w-5 h-5 rounded-full bg-[#000000] border border-[#242424] flex items-center justify-center">
+            <CheckCircle2 className="w-3 h-3 text-[#22C55E]" />
           </span>
 
-          <div className="rounded-lg bg-[#111111] border border-[#242424] p-3 space-y-1 selectable-text">
+          <div className="rounded-lg bg-[#111111] border border-[#242424] p-2.5 space-y-1 selectable-text">
             <div className="font-mono text-[10px] uppercase tracking-wider text-[#22C55E]">
               FINAL RESULT
             </div>

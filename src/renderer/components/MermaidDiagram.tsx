@@ -82,13 +82,13 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
   }
 
   return (
-    <section className="space-y-2">
-      <div className="font-mono text-[11px] uppercase tracking-wider text-[#71717A]">
+    <section className="space-y-1.5">
+      <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
         ARCHITECTURE FLOW
       </div>
 
       <div
-        className="vercel-dot-grid rounded-lg border border-[#242424] p-3.5 overflow-x-auto custom-scrollbar flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
+        className="vercel-dot-grid rounded-lg border border-[#242424] p-2.5 max-h-[220px] overflow-auto custom-scrollbar flex justify-center [&_svg]:max-w-full [&_svg]:h-auto"
         dangerouslySetInnerHTML={{ __html: svgMarkup }}
       />
     </section>

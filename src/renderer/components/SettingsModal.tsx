@@ -82,10 +82,10 @@ export function SettingsModal({
   }
 
   return (
-    <div className="absolute inset-0 z-30 bg-[#000000]/80 backdrop-blur-sm flex items-center justify-center p-4 rounded-xl">
-      <div className="w-full max-h-[calc(100%-0.5rem)] overflow-y-auto custom-scrollbar rounded-xl bg-[#0A0A0A] border border-[#242424] shadow-[0_24px_64px_rgba(0,0,0,0.9)] overflow-hidden">
+    <div className="absolute inset-0 z-30 bg-[#000000]/80 backdrop-blur-sm flex items-center justify-center p-3 rounded-xl">
+      <div className="w-full max-h-[calc(100%-0.25rem)] overflow-y-auto custom-scrollbar rounded-xl bg-[#0A0A0A] border border-[#242424] shadow-[0_20px_48px_rgba(0,0,0,0.9)] overflow-hidden">
         {/* Pure Black Modal Header */}
-        <div className="flex items-center justify-between px-4 py-3 bg-[#000000] border-b border-[#242424]">
+        <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#000000] border-b border-[#242424]">
           <span className="text-xs font-semibold tracking-[-0.02em] text-[#EDEDED]">
             RepoLens Settings
           </span>
@@ -99,14 +99,14 @@ export function SettingsModal({
           </button>
         </div>
 
-        <div className="p-4 space-y-4">
+        <div className="p-3.5 space-y-3">
           {!geminiApiKey.trim() && (
-            <div className="rounded-lg bg-[#1A1205] border border-[#F5A623]/40 px-3 py-2 text-xs text-[#F5A623] leading-relaxed">
+            <div className="rounded-lg bg-[#1A1205] border border-[#F5A623]/40 px-2.5 py-2 text-xs text-[#F5A623] leading-relaxed">
               Add your Gemini API Key to start summarizing repositories.
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label htmlFor="gemini-key" className="text-xs font-medium text-[#EDEDED]">

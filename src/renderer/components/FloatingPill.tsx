@@ -90,17 +90,17 @@ export function FloatingPill({ hasActiveRepo, onExpand }: FloatingPillProps) {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
-        className={`relative w-12 h-12 rounded-full flex items-center justify-center
+        className={`relative w-[42px] h-[42px] rounded-full flex items-center justify-center
           bg-[#000000] text-[#FFFFFF]
           border border-white/22 hover:border-white/55
-          shadow-[0_6px_18px_rgba(0,0,0,0.75)]
+          shadow-[0_4px_14px_rgba(0,0,0,0.75)]
           transition-all duration-150 focus:outline-none
           ${isDragging ? 'scale-95 cursor-grabbing' : 'hover:scale-[1.04] active:scale-[0.98] cursor-pointer'}`}
       >
         {/* Geometric monochrome RepoLens mark */}
         <svg
-          width="20"
-          height="20"
+          width="17"
+          height="17"
           viewBox="0 0 24 24"
           fill="none"
           aria-hidden="true"
@@ -109,7 +109,7 @@ export function FloatingPill({ hasActiveRepo, onExpand }: FloatingPillProps) {
           <path
             d="M12 4L20 18.5H4L12 4Z"
             stroke="currentColor"
-            strokeWidth="1.75"
+            strokeWidth="1.8"
             strokeLinejoin="round"
           />
           <circle cx="12" cy="14" r="2.1" fill="currentColor" />
@@ -118,7 +118,7 @@ export function FloatingPill({ hasActiveRepo, onExpand }: FloatingPillProps) {
         {hasActiveRepo && (
           <span
             aria-hidden="true"
-            className="absolute bottom-0 right-0 w-[7px] h-[7px] rounded-full bg-[#22C55E] ring-2 ring-[#000000]"
+            className="absolute bottom-0 right-0 w-[6px] h-[6px] rounded-full bg-[#22C55E] ring-2 ring-[#000000]"
           />
         )}
       </button>
