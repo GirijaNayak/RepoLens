@@ -1,8 +1,8 @@
 {
-  "name": "repoplain-float",
+  "name": "repolens",
   "version": "1.0.0",
   "private": true,
-  "description": "Always-on-top floating desktop widget that explains any GitHub repository in plain English",
+  "description": "Context-aware floating desktop assistant that explains GitHub repositories in plain English",
   "main": "./out/main/index.mjs",
   "scripts": {
     "dev": "electron-vite dev",

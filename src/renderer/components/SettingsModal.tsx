@@ -15,7 +15,6 @@ interface SettingsModalProps {
 }
 
 const GEMINI_KEY_HELP_URL = 'https://aistudio.google.com/apikey'
-const GITHUB_TOKEN_HELP_URL = 'https://github.com/settings/tokens'
 const CUSTOM_MODEL_OPTION = '__custom__'
 
 function isPresetModel(model: string): boolean {
@@ -30,18 +29,15 @@ export function SettingsModal({
   onOpenExternal
 }: SettingsModalProps) {
   const [geminiApiKey, setGeminiApiKey] = useState('')
-  const [githubToken, setGithubToken] = useState('')
   const [selectedPreset, setSelectedPreset] = useState<string>(DEFAULT_GEMINI_MODEL)
   const [customModel, setCustomModel] = useState('')
   const [showGemini, setShowGemini] = useState(false)
-  const [showGithub, setShowGithub] = useState(false)
   const [saving, setSaving] = useState(false)
   const [cacheNotice, setCacheNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (isOpen && initialSettings) {
       setGeminiApiKey(initialSettings.geminiApiKey)
-      setGithubToken(initialSettings.githubToken)
       const currentModel = initialSettings.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
       if (isPresetModel(currentModel)) {
         setSelectedPreset(currentModel)
@@ -65,9 +61,8 @@ export function SettingsModal({
     e.preventDefault()
     setSaving(true)
     try {
-      const updated = await window.repoPlain.saveSettings({
+      const updated = await window.repoLens.saveSettings({
         geminiApiKey: geminiApiKey.trim(),
-        githubToken: githubToken.trim(),
         geminiModel: resolvedModel
       })
       onSaved(updated)
@@ -78,7 +73,7 @@ export function SettingsModal({
   }
 
   const handleClearCache = async () => {
-    const removed = await window.repoPlain.clearCache()
+    const removed = await window.repoLens.clearCache()
     setCacheNotice(
       removed === 0
         ? 'Local cache is already empty.'
@@ -92,7 +87,7 @@ export function SettingsModal({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <KeyRound className="w-4 h-4 text-indigo-400" />
-            <span>API Settings</span>
+            <span>RepoLens Settings</span>
           </div>
           <button
             type="button"
@@ -103,6 +98,12 @@ export function SettingsModal({
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {!geminiApiKey.trim() && (
+          <div className="rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-xs text-amber-200 leading-relaxed">
+            Add your Gemini API Key to start summarizing repositories.
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3.5">
           <div className="space-y-1.5">
@@ -170,43 +171,6 @@ export function SettingsModal({
                 className="w-full rounded-lg bg-slate-950/80 border border-slate-700 focus:border-indigo-500 focus:outline-none px-3 py-2 text-xs text-white placeholder:text-slate-500"
               />
             )}
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="github-token" className="text-xs font-medium text-slate-200">
-                GitHub Token <span className="text-slate-500">(Optional)</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => onOpenExternal(GITHUB_TOKEN_HELP_URL)}
-                className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
-              >
-                <span>Create token</span>
-                <ExternalLink className="w-2.5 h-2.5" />
-              </button>
-            </div>
-            <div className="relative">
-              <input
-                id="github-token"
-                type={showGithub ? 'text' : 'password'}
-                value={githubToken}
-                onChange={(e) => setGithubToken(e.target.value)}
-                placeholder="ghp_... or github_pat_..."
-                className="w-full rounded-lg bg-slate-950/80 border border-slate-700 focus:border-indigo-500 focus:outline-none px-3 py-2 pr-9 text-xs text-white placeholder:text-slate-500"
-              />
-              <button
-                type="button"
-                onClick={() => setShowGithub((v) => !v)}
-                aria-label={showGithub ? 'Hide GitHub token' : 'Show GitHub token'}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
-                {showGithub ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </button>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              Raises GitHub API limit from 60 to 5,000 requests/hr.
-            </p>
           </div>
 
           {cacheNotice && (

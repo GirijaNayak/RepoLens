@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
   BookOpen,
-  ClipboardCheck,
   Clock,
   ExternalLink,
+  Globe,
   KeyRound,
   Layers,
   Lightbulb,
@@ -13,20 +13,18 @@ import {
   Pin,
   PinOff,
   RefreshCw,
-  Search,
   Settings,
   Sparkles,
   Users,
   X
 } from 'lucide-react'
-import {
-  parseGitHubUrl,
-  type AnalysisProgressEvent,
-  type AnalyzeRepoError,
-  type AnalyzeRepoSuccess,
-  type HistoryItem,
-  type ParsedRepoRef,
-  type SettingsStatus
+import type {
+  AnalysisProgressEvent,
+  AnalyzeRepoError,
+  AnalyzeRepoSuccess,
+  HistoryItem,
+  ParsedRepoRef,
+  SettingsStatus
 } from '../../shared/types'
 import { JargonGlossary } from './JargonGlossary'
 import { LoadingProgress } from './LoadingProgress'
@@ -37,47 +35,52 @@ import { WalkthroughStepper } from './WalkthroughStepper'
 
 interface ExpandedPanelProps {
   alwaysOnTop: boolean
-  clipboardRepo: ParsedRepoRef | null
+  activeRepo: ParsedRepoRef | null
+  openSettingsSignal: number
   onCollapse: () => void
   onToggleAlwaysOnTop: () => void
 }
 
 export function ExpandedPanel({
   alwaysOnTop,
-  clipboardRepo,
+  activeRepo,
+  openSettingsSignal,
   onCollapse,
   onToggleAlwaysOnTop
 }: ExpandedPanelProps) {
-  const [repoInput, setRepoInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [progress, setProgress] = useState<AnalysisProgressEvent | null>(null)
   const [analysis, setAnalysis] = useState<AnalyzeRepoSuccess | null>(null)
+  const [lastRequestedUrl, setLastRequestedUrl] = useState<string | null>(null)
   const [error, setError] = useState<AnalyzeRepoError | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null)
-  const [dismissedClipboardUrl, setDismissedClipboardUrl] = useState<string | null>(null)
+  const [dismissedBannerRepoUrl, setDismissedBannerRepoUrl] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
 
   const refreshHistory = () => {
-    void window.repoPlain.getHistory().then((items) => {
+    void window.repoLens.getHistory().then((items) => {
       setHistory(items)
     })
   }
 
   useEffect(() => {
     let mounted = true
-    void window.repoPlain.getSettings().then((status) => {
+    void window.repoLens.getSettings().then((status) => {
       if (mounted) {
         setSettingsStatus(status)
+        if (!status.hasGeminiApiKey) {
+          setSettingsOpen(true)
+        }
       }
     })
-    void window.repoPlain.getHistory().then((items) => {
+    void window.repoLens.getHistory().then((items) => {
       if (mounted) {
         setHistory(items)
       }
     })
 
-    const unsubscribe = window.repoPlain.onAnalysisProgress((evt) => {
+    const unsubscribe = window.repoLens.onAnalysisProgress((evt) => {
       setProgress(evt)
     })
 
@@ -87,46 +90,42 @@ export function ExpandedPanel({
     }
   }, [])
 
-  // Reset clipboard dismissal when a different repo appears in clipboard
   useEffect(() => {
-    if (clipboardRepo && clipboardRepo.normalizedUrl !== dismissedClipboardUrl) {
-      setDismissedClipboardUrl(null)
+    if (openSettingsSignal > 0) {
+      setSettingsOpen(true)
     }
-  }, [clipboardRepo, dismissedClipboardUrl])
+  }, [openSettingsSignal])
+
+  // Clear banner dismissal if the user switches to yet another repo
+  useEffect(() => {
+    if (activeRepo && activeRepo.normalizedUrl !== dismissedBannerRepoUrl) {
+      setDismissedBannerRepoUrl(null)
+    }
+  }, [activeRepo, dismissedBannerRepoUrl])
 
   const openExternal = (url: string) => {
-    void window.repoPlain.openExternal(url)
+    void window.repoLens.openExternal(url)
   }
 
   const runAnalysis = async (targetUrl: string, forceRefresh = false) => {
-    const trimmed = targetUrl.trim()
-    if (!parseGitHubUrl(trimmed)) {
-      setError({
-        ok: false,
-        code: 'INVALID_URL',
-        message:
-          'Invalid GitHub URL. Try formats like https://github.com/owner/repo or owner/repo.'
-      })
-      return
-    }
-
     if (settingsStatus && !settingsStatus.hasGeminiApiKey) {
       setError({
         ok: false,
         code: 'MISSING_API_KEY',
-        message: 'Add your Gemini API key in Settings to analyze repositories.'
+        message: 'Add your Gemini API Key to start summarizing repositories.'
       })
       setSettingsOpen(true)
       return
     }
 
+    setLastRequestedUrl(targetUrl)
     setError(null)
     setIsLoading(true)
     setProgress({ stage: 'parsing', message: 'Checking repository link...' })
 
     try {
-      const response = await window.repoPlain.analyzeRepo({
-        url: trimmed,
+      const response = await window.repoLens.analyzeRepo({
+        url: targetUrl,
         forceRefresh
       })
 
@@ -152,22 +151,10 @@ export function ExpandedPanel({
     }
   }
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    void runAnalysis(repoInput, false)
-  }
-
-  const handleExplainClipboard = () => {
-    if (!clipboardRepo) return
-    setRepoInput(clipboardRepo.normalizedUrl)
-    setDismissedClipboardUrl(clipboardRepo.normalizedUrl)
-    void runAnalysis(clipboardRepo.normalizedUrl, false)
-  }
-
   const handleLoadHistoryItem = async (item: HistoryItem) => {
-    const loaded = await window.repoPlain.loadCachedAnalysis(item.cacheKey)
+    const loaded = await window.repoLens.loadCachedAnalysis(item.cacheKey)
     if (loaded) {
-      setRepoInput(`https://github.com/${loaded.owner}/${loaded.repo}`)
+      setLastRequestedUrl(`https://github.com/${loaded.owner}/${loaded.repo}`)
       setError(null)
       setAnalysis(loaded)
     } else {
@@ -176,13 +163,19 @@ export function ExpandedPanel({
   }
 
   const handleDeleteHistoryItem = async (cacheKey: string) => {
-    await window.repoPlain.deleteHistoryItem(cacheKey)
+    await window.repoLens.deleteHistoryItem(cacheKey)
     setHistory((prev) => prev.filter((item) => item.cacheKey !== cacheKey))
   }
 
-  const showClipboardBanner =
-    Boolean(clipboardRepo) &&
-    clipboardRepo?.normalizedUrl !== dismissedClipboardUrl &&
+  const isViewingDifferentRepo =
+    Boolean(analysis && activeRepo) &&
+    `${analysis?.owner.toLowerCase()}/${analysis?.repo.toLowerCase()}` !==
+      `${activeRepo?.owner.toLowerCase()}/${activeRepo?.repo.toLowerCase()}`
+
+  const showNewRepoBanner =
+    isViewingDifferentRepo &&
+    Boolean(activeRepo) &&
+    activeRepo?.normalizedUrl !== dismissedBannerRepoUrl &&
     !isLoading
 
   const showMissingKeyBanner =
@@ -198,7 +191,7 @@ export function ExpandedPanel({
               <BookOpen className="w-3.5 h-3.5 text-white" strokeWidth={2.3} />
             </div>
             <span className="text-xs font-semibold tracking-tight text-white truncate">
-              RepoPlain Float
+              RepoLens
             </span>
           </div>
 
@@ -220,7 +213,7 @@ export function ExpandedPanel({
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              title="Settings (Gemini & GitHub keys)"
+              title="Settings (Gemini API Key)"
               aria-label="Open settings"
               className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
                 showMissingKeyBanner
@@ -243,60 +236,37 @@ export function ExpandedPanel({
           </div>
         </header>
 
-        {/* Search / URL Input + Clipboard Auto-Detect */}
-        <div className="px-3.5 pt-3 pb-2.5 border-b border-slate-800/70 space-y-2.5 shrink-0 bg-slate-900/40">
-          {showClipboardBanner && clipboardRepo && (
-            <div className="rounded-xl bg-indigo-500/15 border border-indigo-400/35 px-2.5 py-2 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <ClipboardCheck className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
-                <p className="text-[11px] text-slate-200 truncate">
-                  Clipboard:{' '}
-                  <span className="font-semibold text-white">
-                    {clipboardRepo.owner}/{clipboardRepo.repo}
-                  </span>
-                </p>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleExplainClipboard}
-                  className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white transition-colors cursor-pointer"
-                >
-                  Explain Now
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDismissedClipboardUrl(clipboardRepo.normalizedUrl)}
-                  aria-label="Dismiss clipboard detection"
-                  className="p-1 rounded-md text-slate-400 hover:text-white cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </div>
+        {/* Non-intrusive banner when user switches browser tabs while reading another repo */}
+        {showNewRepoBanner && activeRepo && (
+          <div className="px-3.5 py-2 bg-indigo-500/15 border-b border-indigo-400/35 flex items-center justify-between gap-2 shrink-0">
+            <p className="text-[11px] text-slate-200 truncate">
+              Detected new repo:{' '}
+              <span className="font-semibold text-white">
+                {activeRepo.owner}/{activeRepo.repo}
+              </span>
+            </p>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDismissedBannerRepoUrl(activeRepo.normalizedUrl)
+                  void runAnalysis(activeRepo.normalizedUrl, false)
+                }}
+                className="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-500 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+              >
+                Summarize Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedBannerRepoUrl(activeRepo.normalizedUrl)}
+                aria-label="Dismiss new repo banner"
+                className="p-1 rounded-md text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
             </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="flex items-center gap-2">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={repoInput}
-                onChange={(e) => setRepoInput(e.target.value)}
-                placeholder="Paste GitHub URL or owner/repo"
-                disabled={isLoading}
-                className="w-full rounded-xl bg-slate-900/90 border border-slate-700/80 focus:border-indigo-500 focus:outline-none pl-8 pr-3 py-2 text-xs text-white placeholder:text-slate-500 disabled:opacity-60"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={isLoading || !repoInput.trim()}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 disabled:opacity-50 text-xs font-semibold text-white shadow-sm transition-all cursor-pointer shrink-0"
-            >
-              {isLoading ? 'Working...' : 'Explain'}
-            </button>
-          </form>
-        </div>
+          </div>
+        )}
 
         {/* Scrollable Content Area */}
         <main className="flex-1 overflow-y-auto custom-scrollbar px-3.5 py-3 space-y-4">
@@ -309,8 +279,7 @@ export function ExpandedPanel({
                     Gemini API Key Needed
                   </h3>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Add your Gemini API key in Settings so RepoPlain can translate repositories
-                    into plain English.
+                    Add your Gemini API Key to start summarizing repositories.
                   </p>
                 </div>
               </div>
@@ -346,17 +315,17 @@ export function ExpandedPanel({
               </div>
 
               <div className="flex items-center gap-2 pl-6">
-                {error.code === 'LLM_ERROR' && repoInput.trim() && (
+                {error.code === 'LLM_ERROR' && lastRequestedUrl && (
                   <button
                     type="button"
-                    onClick={() => void runAnalysis(repoInput, true)}
+                    onClick={() => void runAnalysis(lastRequestedUrl, true)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs font-medium text-rose-100 cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                     <span>Retry</span>
                   </button>
                 )}
-                {(error.code === 'RATE_LIMIT' || error.code === 'MISSING_API_KEY') && (
+                {error.code === 'MISSING_API_KEY' && (
                   <button
                     type="button"
                     onClick={() => setSettingsOpen(true)}
@@ -366,19 +335,81 @@ export function ExpandedPanel({
                     <span>Open Settings</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => setError(null)}
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
+                >
+                  Back
+                </button>
               </div>
             </div>
           )}
 
           {!isLoading && !analysis && !error && (
             <div className="space-y-4">
+              {/* Active Repository Card */}
+              <section className="rounded-2xl bg-gradient-to-br from-indigo-500/15 via-slate-900 to-cyan-500/10 border border-indigo-400/35 p-4 space-y-3">
+                {activeRepo ? (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[11px] font-medium text-cyan-200">
+                        <Globe className="w-3 h-3" />
+                        <span>Active in browser</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openExternal(activeRepo.normalizedUrl)}
+                        title="Open on GitHub"
+                        className="text-slate-400 hover:text-cyan-300 transition-colors cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="text-base font-bold text-white font-mono truncate">
+                        {activeRepo.owner}/{activeRepo.repo}
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Ready to translate this repository into plain English with a real-world
+                        analogy, step-by-step story, and flow diagram.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void runAnalysis(activeRepo.normalizedUrl, false)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-xs font-semibold text-white shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      <span>Summarize This Repo</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="py-2 text-center space-y-2">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center mx-auto">
+                      <Globe className="w-5 h-5 text-cyan-300" />
+                    </div>
+                    <h2 className="text-sm font-semibold text-white">
+                      No GitHub repository tab active
+                    </h2>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Open any public GitHub repository in Chrome, Edge, Brave, Firefox, Arc,
+                      Opera, or Vivaldi — or pick a recent summary below.
+                    </p>
+                  </div>
+                )}
+              </section>
+
+              {/* Recent Repos History */}
               {history.length > 0 && (
                 <section className="space-y-2">
                   <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     <Clock className="w-3 h-3" />
                     <span>Recent Repos</span>
                   </div>
-                  <div className="space-y-1.5 max-h-[250px] overflow-y-auto custom-scrollbar pr-0.5">
+                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto custom-scrollbar pr-0.5">
                     {history.map((item) => (
                       <div
                         key={item.cacheKey}
@@ -413,37 +444,6 @@ export function ExpandedPanel({
                   </div>
                 </section>
               )}
-
-              <div className={`${history.length > 0 ? 'py-4' : 'py-10'} px-4 text-center space-y-3`}>
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500/20 to-cyan-500/20 border border-indigo-400/30 flex items-center justify-center mx-auto">
-                  <Sparkles className="w-6 h-6 text-cyan-300" />
-                </div>
-                <div className="space-y-1">
-                  <h2 className="text-sm font-semibold text-white">
-                    Understand any GitHub repo in plain English
-                  </h2>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Paste any public repository URL above (or copy one to your clipboard before
-                    opening) to get an everyday analogy, step-by-step story, flow diagram, and
-                    jargon translator.
-                  </p>
-                </div>
-                <div className="pt-1 flex flex-wrap justify-center gap-1.5">
-                  {['expressjs/express', 'vercel/swr', 'pallets/flask'].map((sample) => (
-                    <button
-                      key={sample}
-                      type="button"
-                      onClick={() => {
-                        setRepoInput(sample)
-                        void runAnalysis(sample, false)
-                      }}
-                      className="px-2.5 py-1 rounded-full bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 hover:text-white transition-colors cursor-pointer"
-                    >
-                      {sample}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
 
@@ -460,8 +460,8 @@ export function ExpandedPanel({
                         setError(null)
                         refreshHistory()
                       }}
-                      title="Back to Recent Repos"
-                      aria-label="Back to Recent Repos"
+                      title="Back to Active Repo & Recent"
+                      aria-label="Back to Active Repo & Recent"
                       className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
@@ -494,7 +494,10 @@ export function ExpandedPanel({
                     <button
                       type="button"
                       onClick={() =>
-                        void runAnalysis(`${analysis.owner}/${analysis.repo}`, true)
+                        void runAnalysis(
+                          `https://github.com/${analysis.owner}/${analysis.repo}`,
+                          true
+                        )
                       }
                       title="Re-analyze fresh from GitHub"
                       aria-label="Refresh repository analysis"

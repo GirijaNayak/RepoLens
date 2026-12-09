@@ -4,11 +4,12 @@ import type {
   AnalyzeRepoRequest,
   AppSettingsInput,
   AskRepoQuestionRequest,
-  RepoPlainAPI,
+  ParsedRepoRef,
+  RepoLensAPI,
   WindowStatePayload
 } from '../shared/types'
 
-const api: RepoPlainAPI = {
+const api: RepoLensAPI = {
   analyzeRepo: (request: AnalyzeRepoRequest) => ipcRenderer.invoke('analyze-repo', request),
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: AnalysisProgressEvent) => cb(data)
@@ -28,6 +29,20 @@ const api: RepoPlainAPI = {
       ipcRenderer.removeListener('window-state-changed', listener)
     }
   },
+  onActiveRepoChanged: (cb: (repo: ParsedRepoRef | null) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, repo: ParsedRepoRef | null) => cb(repo)
+    ipcRenderer.on('active-repo-changed', listener)
+    return () => {
+      ipcRenderer.removeListener('active-repo-changed', listener)
+    }
+  },
+  onOpenSettingsRequested: (cb: () => void) => {
+    const listener = () => cb()
+    ipcRenderer.on('open-settings-requested', listener)
+    return () => {
+      ipcRenderer.removeListener('open-settings-requested', listener)
+    }
+  },
   movePill: (dx: number, dy: number) => ipcRenderer.invoke('move-pill', { dx, dy }),
   savePillPosition: () => ipcRenderer.invoke('save-pill-position'),
   getSettings: () => ipcRenderer.invoke('get-settings'),
@@ -41,4 +56,4 @@ const api: RepoPlainAPI = {
   openExternal: (url: string) => ipcRenderer.invoke('open-external', url)
 }
 
-contextBridge.exposeInMainWorld('repoPlain', api)
+contextBridge.exposeInMainWorld('repoLens', api)

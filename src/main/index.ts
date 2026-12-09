@@ -1,4 +1,4 @@
-import { app, globalShortcut, ipcMain, shell } from 'electron'
+import { Notification, app, globalShortcut, ipcMain, shell } from 'electron'
 import { z } from 'zod'
 import {
   AnalyzeRepoRequestSchema,
@@ -10,6 +10,7 @@ import {
   type AnalyzeRepoResponse,
   type AskRepoQuestionResponse
 } from '../shared/types'
+import { BrowserWatcher } from './browserWatcher'
 import {
   analyzeRepoWithGemini,
   askRepoQuestionWithGemini,
@@ -24,12 +25,14 @@ import {
   clearAnalysisCache,
   deleteHistoryItem,
   getCachedAnalysis,
+  getHasShownWelcome,
   getHistory,
   getSettings,
   getSettingsStatus,
   loadCachedAnalysisByKey,
   saveCachedAnalysis,
-  saveSettings
+  saveSettings,
+  setHasShownWelcome
 } from './store'
 import { createTray, destroyTray } from './tray'
 import {
@@ -38,8 +41,10 @@ import {
   expandPanel,
   getMainWindow,
   getWindowStatePayload,
+  handleBrowserWatcherEvent,
   movePillBy,
   persistCurrentPillPosition,
+  setAnalysisInProgress,
   toggleAlwaysOnTop,
   togglePanel
 } from './window'
@@ -48,6 +53,8 @@ const MovePillSchema = z.object({
   dx: z.number().finite(),
   dy: z.number().finite()
 })
+
+const browserWatcher = new BrowserWatcher()
 
 function sendProgress(event: AnalysisProgressEvent): void {
   const win = getMainWindow()
@@ -62,7 +69,7 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
     return {
       ok: false,
       code: 'INVALID_URL',
-      message: 'Please enter a GitHub repository URL or owner/repo.'
+      message: 'No valid GitHub repository URL was provided.'
     }
   }
 
@@ -73,7 +80,7 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
     return {
       ok: false,
       code: 'MISSING_API_KEY',
-      message: 'Add your Gemini API key in Settings to analyze repositories.'
+      message: 'Add your Gemini API Key to start summarizing repositories.'
     }
   }
 
@@ -83,55 +90,55 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
     return {
       ok: false,
       code: 'INVALID_URL',
-      message:
-        'Invalid GitHub URL. Try formats like https://github.com/owner/repo or owner/repo.'
+      message: 'Invalid GitHub repository link.'
     }
   }
 
-  sendProgress({
-    stage: 'metadata',
-    message: `Checking ${repoRef.owner}/${repoRef.repo} on GitHub...`
-  })
-  const metaResult = await fetchRepoMetadataAndHead(repoRef, settings.githubToken)
-  if (!metaResult.ok) {
-    return metaResult.error
-  }
+  setAnalysisInProgress(true)
+  try {
+    sendProgress({
+      stage: 'metadata',
+      message: `Checking ${repoRef.owner}/${repoRef.repo} on GitHub...`
+    })
+    const metaResult = await fetchRepoMetadataAndHead(repoRef)
+    if (!metaResult.ok) {
+      return metaResult.error
+    }
 
-  const { metadata } = metaResult
+    const { metadata } = metaResult
 
-  if (!forceRefresh) {
-    const cached = getCachedAnalysis(metadata.owner, metadata.repo, metadata.commitSha)
-    if (cached) {
-      saveRepoChatContext(cached.owner, cached.repo, '', cached.result)
-      return {
-        ok: true,
-        owner: cached.owner,
-        repo: cached.repo,
-        defaultBranch: cached.defaultBranch,
-        commitSha: cached.commitSha,
-        cached: true,
-        analysisMode: cached.analysisMode,
-        result: cached.result,
-        analyzedAt: cached.analyzedAt
+    if (!forceRefresh) {
+      const cached = getCachedAnalysis(metadata.owner, metadata.repo, metadata.commitSha)
+      if (cached) {
+        saveRepoChatContext(cached.owner, cached.repo, '', cached.result)
+        return {
+          ok: true,
+          owner: cached.owner,
+          repo: cached.repo,
+          defaultBranch: cached.defaultBranch,
+          commitSha: cached.commitSha,
+          cached: true,
+          analysisMode: cached.analysisMode,
+          result: cached.result,
+          analyzedAt: cached.analyzedAt
+        }
       }
     }
-  }
 
-  sendProgress({
-    stage: 'files',
-    message: 'Reading key project files and structure...'
-  })
-  const filesResult = await fetchRepoFiles(metadata, settings.githubToken)
-  if (!filesResult.ok) {
-    return filesResult.error
-  }
+    sendProgress({
+      stage: 'files',
+      message: 'Reading key project files and structure...'
+    })
+    const filesResult = await fetchRepoFiles(metadata)
+    if (!filesResult.ok) {
+      return filesResult.error
+    }
 
-  sendProgress({
-    stage: 'synthesizing',
-    message: 'Translating the codebase into plain English...'
-  })
+    sendProgress({
+      stage: 'synthesizing',
+      message: 'Translating the codebase into plain English...'
+    })
 
-  try {
     const analysis = await analyzeRepoWithGemini(
       settings.geminiApiKey,
       filesResult.context,
@@ -189,6 +196,8 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
       code: 'LLM_ERROR',
       message: `Could not generate explanation: ${rawMsg}`
     }
+  } finally {
+    setAnalysisInProgress(false)
   }
 }
 
@@ -279,7 +288,7 @@ function registerIpcHandlers(): void {
       if (!settings.geminiApiKey.trim()) {
         return {
           ok: false,
-          message: 'Add your Gemini API key in Settings to ask questions.'
+          message: 'Add your Gemini API Key to start summarizing repositories.'
         }
       }
 
@@ -315,26 +324,55 @@ function registerIpcHandlers(): void {
   })
 }
 
+function showWelcomeNotificationIfFirstLaunch(): void {
+  if (getHasShownWelcome()) return
+  setHasShownWelcome(true)
+
+  if (Notification.isSupported()) {
+    const notification = new Notification({
+      title: 'RepoLens is running',
+      body: 'Open any public GitHub repository in your browser and the floating RepoLens button will appear.'
+    })
+    notification.show()
+  }
+}
+
 const singleInstanceLock = app.requestSingleInstanceLock()
 
 if (!singleInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    void expandPanel()
+    expandPanel()
   })
 
   app.whenReady().then(() => {
+    if (process.platform === 'win32') {
+      app.setAppUserModelId('com.repolens.app')
+    }
+
     registerIpcHandlers()
     createMainWindow()
     createTray()
 
     globalShortcut.register('CommandOrControl+Shift+G', () => {
-      void togglePanel()
+      togglePanel()
     })
+
+    browserWatcher.on('change', (evt) => {
+      handleBrowserWatcherEvent(evt)
+    })
+    browserWatcher.start()
+
+    showWelcomeNotificationIfFirstLaunch()
+  })
+
+  app.on('before-quit', () => {
+    browserWatcher.stop()
   })
 
   app.on('will-quit', () => {
+    browserWatcher.stop()
     globalShortcut.unregisterAll()
     destroyTray()
   })

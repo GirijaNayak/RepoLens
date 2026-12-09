@@ -9,6 +9,8 @@ import {
 import {
   AppSettingsSchema,
   DEFAULT_GEMINI_MODEL,
+  extractGitHubRepoFromBrowserUrl,
+  parseGitHubRepoFromWindowTitle,
   type RepoAnalysisResult
 } from '../src/shared/types'
 
@@ -192,5 +194,74 @@ describe('Gemini model defaults and Q&A contents', () => {
       parts: [{ text: 'latest question' }]
     })
     expect(contents[contents.length - 2]?.role).toBe('model')
+  })
+})
+
+describe('extractGitHubRepoFromBrowserUrl', () => {
+  it('accepts valid repo URLs including deep sub-pages and missing scheme', () => {
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/facebook/react')).toEqual({
+      owner: 'facebook',
+      repo: 'react',
+      normalizedUrl: 'https://github.com/facebook/react'
+    })
+
+    expect(
+      extractGitHubRepoFromBrowserUrl('https://github.com/facebook/react/blob/main/package.json')
+    ).toEqual({
+      owner: 'facebook',
+      repo: 'react',
+      normalizedUrl: 'https://github.com/facebook/react'
+    })
+
+    expect(
+      extractGitHubRepoFromBrowserUrl('https://github.com/facebook/react/pull/1234')
+    ).toEqual({
+      owner: 'facebook',
+      repo: 'react',
+      normalizedUrl: 'https://github.com/facebook/react'
+    })
+
+    expect(extractGitHubRepoFromBrowserUrl('github.com/fastapi/fastapi')).toEqual({
+      owner: 'fastapi',
+      repo: 'fastapi',
+      normalizedUrl: 'https://github.com/fastapi/fastapi'
+    })
+  })
+
+  it('rejects GitHub root, profile-only, reserved routes, and non-GitHub URLs', () => {
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/torvalds')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/settings/profile')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/notifications')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/explore')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://github.com/issues')).toBeNull()
+    expect(extractGitHubRepoFromBrowserUrl('https://google.com')).toBeNull()
+  })
+})
+
+describe('parseGitHubRepoFromWindowTitle', () => {
+  it('extracts owner/repo from typical GitHub browser window titles', () => {
+    expect(
+      parseGitHubRepoFromWindowTitle(
+        'GitHub - vercel/next.js: The React Framework - Google Chrome'
+      )
+    ).toEqual({
+      owner: 'vercel',
+      repo: 'next.js',
+      normalizedUrl: 'https://github.com/vercel/next.js'
+    })
+
+    expect(
+      parseGitHubRepoFromWindowTitle('src/index.ts at main · fastapi/fastapi - Brave')
+    ).toEqual({
+      owner: 'fastapi',
+      repo: 'fastapi',
+      normalizedUrl: 'https://github.com/fastapi/fastapi'
+    })
+  })
+
+  it('returns null for non-repo browser window titles', () => {
+    expect(parseGitHubRepoFromWindowTitle('GitHub - Google Chrome')).toBeNull()
+    expect(parseGitHubRepoFromWindowTitle('Notifications - Google Chrome')).toBeNull()
   })
 })

@@ -1,5 +1,5 @@
-appId: com.repoplain.float
-productName: RepoPlain Float
+appId: com.repolens.app
+productName: RepoLens
 directories:
   output: release
 files:

@@ -47,7 +47,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
     setIsAsking(true)
 
     try {
-      const response = await window.repoPlain.askRepoQuestion({
+      const response = await window.repoLens.askRepoQuestion({
         owner,
         repo,
         question,

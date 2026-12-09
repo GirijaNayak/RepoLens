@@ -7,41 +7,52 @@ export default function App() {
   const [windowState, setWindowState] = useState<WindowStatePayload>({
     isExpanded: false,
     alwaysOnTop: true,
-    clipboardRepo: null
+    activeRepo: null
   })
+  const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
 
   useEffect(() => {
     let mounted = true
-    void window.repoPlain.getWindowState().then((initial) => {
+    void window.repoLens.getWindowState().then((initial) => {
       if (mounted) {
         setWindowState(initial)
       }
     })
 
-    const unsubscribe = window.repoPlain.onWindowStateChanged((next) => {
+    const unsubState = window.repoLens.onWindowStateChanged((next) => {
       setWindowState(next)
+    })
+
+    const unsubActiveRepo = window.repoLens.onActiveRepoChanged((activeRepo) => {
+      setWindowState((prev) => ({ ...prev, activeRepo }))
+    })
+
+    const unsubOpenSettings = window.repoLens.onOpenSettingsRequested(() => {
+      setOpenSettingsSignal((n) => n + 1)
     })
 
     return () => {
       mounted = false
-      unsubscribe()
+      unsubState()
+      unsubActiveRepo()
+      unsubOpenSettings()
     }
   }, [])
 
   const handleExpand = () => {
-    void window.repoPlain.expandPanel().then((next) => {
+    void window.repoLens.expandPanel().then((next) => {
       setWindowState(next)
     })
   }
 
   const handleCollapse = () => {
-    void window.repoPlain.collapsePanel().then((next) => {
+    void window.repoLens.collapsePanel().then((next) => {
       setWindowState(next)
     })
   }
 
   const handleToggleAlwaysOnTop = () => {
-    void window.repoPlain.toggleAlwaysOnTop().then((alwaysOnTop) => {
+    void window.repoLens.toggleAlwaysOnTop().then((alwaysOnTop) => {
       setWindowState((prev) => ({ ...prev, alwaysOnTop }))
     })
   }
@@ -53,7 +64,8 @@ export default function App() {
   return (
     <ExpandedPanel
       alwaysOnTop={windowState.alwaysOnTop}
-      clipboardRepo={windowState.clipboardRepo}
+      activeRepo={windowState.activeRepo}
+      openSettingsSignal={openSettingsSignal}
       onCollapse={handleCollapse}
       onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
     />

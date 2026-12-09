@@ -13,21 +13,22 @@ interface StoreSchema {
   settings: AppSettings
   pillPosition: PillPosition | null
   alwaysOnTop: boolean
+  hasShownWelcome: boolean
   cache: Record<string, CachedAnalysisEntry>
 }
 
 const MAX_CACHE_ENTRIES = 50
 
 const store = new Store<StoreSchema>({
-  name: 'repoplain-float-data',
+  name: 'repolens-data',
   defaults: {
     settings: {
       geminiApiKey: '',
-      githubToken: '',
       geminiModel: DEFAULT_GEMINI_MODEL
     },
     pillPosition: null,
     alwaysOnTop: true,
+    hasShownWelcome: false,
     cache: {}
   }
 })
@@ -36,7 +37,6 @@ export function getSettings(): AppSettings {
   const saved = store.get('settings')
   return {
     geminiApiKey: saved?.geminiApiKey ?? '',
-    githubToken: saved?.githubToken ?? '',
     geminiModel: saved?.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
   }
 }
@@ -45,20 +45,25 @@ export function getSettingsStatus(): SettingsStatus {
   const settings = getSettings()
   return {
     geminiApiKey: settings.geminiApiKey,
-    githubToken: settings.githubToken,
     geminiModel: settings.geminiModel,
-    hasGeminiApiKey: settings.geminiApiKey.trim().length > 0,
-    hasGithubToken: settings.githubToken.trim().length > 0
+    hasGeminiApiKey: settings.geminiApiKey.trim().length > 0
   }
 }
 
 export function saveSettings(next: AppSettings): SettingsStatus {
   store.set('settings', {
     geminiApiKey: next.geminiApiKey.trim(),
-    githubToken: next.githubToken.trim(),
     geminiModel: next.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
   })
   return getSettingsStatus()
+}
+
+export function getHasShownWelcome(): boolean {
+  return store.get('hasShownWelcome') ?? false
+}
+
+export function setHasShownWelcome(value: boolean): void {
+  store.set('hasShownWelcome', value)
 }
 
 export function getPillPosition(): PillPosition | null {

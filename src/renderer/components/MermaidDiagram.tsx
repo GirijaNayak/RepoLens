@@ -47,7 +47,7 @@ export function MermaidDiagram({ code }: MermaidDiagramProps) {
     }
 
     let cancelled = false
-    const renderId = `repoplain-mermaid-${++renderSequence}`
+    const renderId = `repolens-mermaid-${++renderSequence}`
 
     const renderDiagram = async () => {
       try {

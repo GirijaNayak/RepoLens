@@ -1,8 +1,8 @@
-import type { RepoPlainAPI } from '../shared/types'
+import type { RepoLensAPI } from '../shared/types'
 
 declare global {
   interface Window {
-    repoPlain: RepoPlainAPI
+    repoLens: RepoLensAPI
   }
 }
 

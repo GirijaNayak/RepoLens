@@ -47,7 +47,7 @@ export function FloatingPill({ onExpand }: FloatingPillProps) {
       state.lastX = e.screenX
       state.lastY = e.screenY
       if (dx !== 0 || dy !== 0) {
-        void window.repoPlain.movePill(dx, dy)
+        void window.repoLens.movePill(dx, dy)
       }
     }
   }
@@ -67,7 +67,7 @@ export function FloatingPill({ onExpand }: FloatingPillProps) {
     setIsDragging(false)
 
     if (wasDrag) {
-      void window.repoPlain.savePillPosition()
+      void window.repoLens.savePillPosition()
     } else {
       onExpand()
     }
@@ -84,8 +84,8 @@ export function FloatingPill({ onExpand }: FloatingPillProps) {
     <div className="w-full h-full flex items-center justify-center p-1">
       <button
         type="button"
-        aria-label="Open RepoPlain Float (Ctrl+Shift+G)"
-        title="RepoPlain Float — Click to explain a repo, drag to move"
+        aria-label="Open RepoLens (Ctrl+Shift+G)"
+        title="RepoLens — Click to summarize this repo, drag to move"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}

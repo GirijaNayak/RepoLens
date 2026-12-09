@@ -64,7 +64,6 @@ export const GEMINI_MODEL_PRESETS = [
 
 export const AppSettingsSchema = z.object({
   geminiApiKey: z.string().trim().default(''),
-  githubToken: z.string().trim().default(''),
   geminiModel: z.string().trim().optional().default(DEFAULT_GEMINI_MODEL)
 })
 
@@ -132,28 +131,142 @@ const RESERVED_GITHUB_PATHS = new Set([
   'marketplace',
   'topics',
   'trending',
-  'login',
-  'signup',
+  'orgs',
+  'issues',
+  'pulls',
   'search',
   'new',
-  'features',
-  'pricing',
-  'security',
+  'login',
+  'logout',
+  'signup',
   'sponsors',
-  'pulls',
-  'issues',
+  'features',
+  'enterprise',
+  'pricing',
+  'about',
+  'collections',
+  'events',
   'codespaces',
-  'collections'
+  'copilot',
+  'dashboard',
+  'stars',
+  'watching',
+  'organizations',
+  'account',
+  'sessions',
+  'password_reset',
+  'apps',
+  'security',
+  'advisories'
 ])
+
+function buildValidatedRepoRef(rawOwner: string, rawRepo: string): ParsedRepoRef | null {
+  const owner = rawOwner.trim()
+  const repo = rawRepo.trim().replace(/\.git$/i, '')
+
+  if (
+    !owner ||
+    !repo ||
+    owner === '.' ||
+    owner === '..' ||
+    repo === '.' ||
+    repo === '..' ||
+    RESERVED_GITHUB_PATHS.has(owner.toLowerCase()) ||
+    !VALID_GITHUB_SEGMENT_RE.test(owner) ||
+    !VALID_GITHUB_SEGMENT_RE.test(repo)
+  ) {
+    return null
+  }
+
+  return {
+    owner,
+    repo,
+    normalizedUrl: `https://github.com/${owner}/${repo}`
+  }
+}
+
+export function extractGitHubRepoFromBrowserUrl(rawUrl: string): ParsedRepoRef | null {
+  const trimmed = rawUrl.trim()
+  if (!trimmed || /\s/.test(trimmed)) {
+    return null
+  }
+
+  const lower = trimmed.toLowerCase()
+  const hasScheme = lower.startsWith('http://') || lower.startsWith('https://')
+  const startsWithGitHubHost =
+    lower.startsWith('github.com/') || lower.startsWith('www.github.com/')
+
+  if (!hasScheme && !startsWithGitHubHost) {
+    return null
+  }
+
+  const withScheme = hasScheme ? trimmed : `https://${trimmed}`
+
+  let parsed: URL
+  try {
+    parsed = new URL(withScheme)
+  } catch {
+    return null
+  }
+
+  const host = parsed.hostname.toLowerCase()
+  if (host !== 'github.com' && host !== 'www.github.com') {
+    return null
+  }
+
+  const segments = parsed.pathname
+    .split('/')
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  if (segments.length < 2) {
+    return null
+  }
+
+  return buildValidatedRepoRef(segments[0], segments[1])
+}
+
+export function parseGitHubRepoFromWindowTitle(windowTitle: string): ParsedRepoRef | null {
+  const trimmed = windowTitle.trim()
+  if (!trimmed) return null
+
+  const cleaned = trimmed
+    .replace(
+      /\s[-–—]\s(?:Google Chrome|Microsoft Edge|Brave|Mozilla Firefox|Firefox|Opera|Vivaldi|Arc|Safari)(?:\s*[-–—].*)?$/i,
+      ''
+    )
+    .trim()
+
+  if (!cleaned) return null
+
+  // Pattern 1: "... · owner/repo" (e.g. "src/index.ts at main · fastapi/fastapi")
+  const dotMatch = cleaned.match(/·\s*([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)/)
+  if (dotMatch) {
+    return buildValidatedRepoRef(dotMatch[1], dotMatch[2])
+  }
+
+  // Pattern 2: "GitHub - owner/repo..." (e.g. "GitHub - vercel/next.js: The React Framework")
+  const githubDashMatch = cleaned.match(
+    /\bGitHub\s*[-–—]\s*([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)/i
+  )
+  if (githubDashMatch) {
+    return buildValidatedRepoRef(githubDashMatch[1], githubDashMatch[2])
+  }
+
+  // Pattern 3: Leading "owner/repo: ..." or "owner/repo - ..." or standalone "owner/repo"
+  const leadingMatch = cleaned.match(/^([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+)(?:\s*[:\-–—]|$)/)
+  if (leadingMatch) {
+    return buildValidatedRepoRef(leadingMatch[1], leadingMatch[2])
+  }
+
+  return null
+}
 
 export function parseGitHubUrl(rawInput: string): ParsedRepoRef | null {
   const trimmed = rawInput.trim()
   if (!trimmed || /\s/.test(trimmed)) {
     return null
   }
-
-  let owner = ''
-  let repo = ''
 
   const lower = trimmed.toLowerCase()
   const looksLikeGitHubHost =
@@ -191,57 +304,42 @@ export function parseGitHubUrl(rawInput: string): ParsedRepoRef | null {
 
     if (segments.length > 2) {
       const sub = segments[2].toLowerCase()
-      const allowedSubpaths = new Set(['tree', 'blob', 'releases', 'commit', 'commits', 'wiki'])
+      const allowedSubpaths = new Set([
+        'tree',
+        'blob',
+        'releases',
+        'commit',
+        'commits',
+        'wiki',
+        'pull',
+        'issues'
+      ])
       if (!allowedSubpaths.has(sub)) {
         return null
       }
     }
 
-    owner = segments[0]
-    repo = segments[1]
-  } else {
-    const cleaned = trimmed.replace(/^\/+|\/+$/g, '')
-    const segments = cleaned.split('/').filter(Boolean)
-    if (segments.length < 2) {
-      return null
-    }
-
-    if (/\.(com|org|net|io|dev|edu|gov)$/i.test(segments[0])) {
-      return null
-    }
-
-    if (segments.length > 2) {
-      const sub = segments[2].toLowerCase()
-      if (sub !== 'tree' && sub !== 'blob') {
-        return null
-      }
-    }
-
-    owner = segments[0]
-    repo = segments[1]
+    return buildValidatedRepoRef(segments[0], segments[1])
   }
 
-  repo = repo.replace(/\.git$/i, '')
-
-  if (
-    !owner ||
-    !repo ||
-    owner === '.' ||
-    owner === '..' ||
-    repo === '.' ||
-    repo === '..' ||
-    RESERVED_GITHUB_PATHS.has(owner.toLowerCase()) ||
-    !VALID_GITHUB_SEGMENT_RE.test(owner) ||
-    !VALID_GITHUB_SEGMENT_RE.test(repo)
-  ) {
+  const cleaned = trimmed.replace(/^\/+|\/+$/g, '')
+  const segments = cleaned.split('/').filter(Boolean)
+  if (segments.length < 2) {
     return null
   }
 
-  return {
-    owner,
-    repo,
-    normalizedUrl: `https://github.com/${owner}/${repo}`
+  if (/\.(com|org|net|io|dev|edu|gov)$/i.test(segments[0])) {
+    return null
   }
+
+  if (segments.length > 2) {
+    const sub = segments[2].toLowerCase()
+    if (sub !== 'tree' && sub !== 'blob') {
+      return null
+    }
+  }
+
+  return buildValidatedRepoRef(segments[0], segments[1])
 }
 
 export type AnalysisMode = 'full' | 'map_only'
@@ -296,18 +394,16 @@ export interface CachedAnalysisEntry {
 export interface WindowStatePayload {
   isExpanded: boolean
   alwaysOnTop: boolean
-  clipboardRepo: ParsedRepoRef | null
+  activeRepo: ParsedRepoRef | null
 }
 
 export interface SettingsStatus {
   geminiApiKey: string
-  githubToken: string
   geminiModel: string
   hasGeminiApiKey: boolean
-  hasGithubToken: boolean
 }
 
-export interface RepoPlainAPI {
+export interface RepoLensAPI {
   analyzeRepo: (request: AnalyzeRepoRequest) => Promise<AnalyzeRepoResponse>
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => () => void
   expandPanel: () => Promise<WindowStatePayload>
@@ -315,6 +411,8 @@ export interface RepoPlainAPI {
   toggleAlwaysOnTop: () => Promise<boolean>
   getWindowState: () => Promise<WindowStatePayload>
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => () => void
+  onActiveRepoChanged: (cb: (repo: ParsedRepoRef | null) => void) => () => void
+  onOpenSettingsRequested: (cb: () => void) => () => void
   movePill: (dx: number, dy: number) => Promise<void>
   savePillPosition: () => Promise<void>
   getSettings: () => Promise<SettingsStatus>

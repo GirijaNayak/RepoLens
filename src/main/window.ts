@@ -1,11 +1,12 @@
-import { BrowserWindow, clipboard, screen } from 'electron'
+import { BrowserWindow, screen } from 'electron'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
-import type { PillPosition, WindowStatePayload } from '../shared/types'
-import { parseGitHubUrl } from './github'
+import type { ParsedRepoRef, PillPosition, WindowStatePayload } from '../shared/types'
+import type { BrowserWatcherEvent } from './browserWatcher'
 import {
   getAlwaysOnTop,
   getPillPosition,
+  getSettingsStatus,
   setAlwaysOnTopSetting,
   setPillPosition
 } from './store'
@@ -17,10 +18,35 @@ export const PANEL_WIDTH = 460
 export const PANEL_HEIGHT = 680
 const EDGE_MARGIN = 24
 const CLAMP_PADDING = 8
+const HIDE_DEBOUNCE_MS = 500
 
 let mainWindow: BrowserWindow | null = null
 let isExpanded = false
+let isOnGitHubRepo = false
+let isAnalysisInProgress = false
+let activeDetectedRepo: ParsedRepoRef | null = null
+let hideTimer: NodeJS.Timeout | null = null
 let currentPillPos: PillPosition = { x: 0, y: 0 }
+
+function clearHideTimer(): void {
+  if (hideTimer) {
+    clearTimeout(hideTimer)
+    hideTimer = null
+  }
+}
+
+function scheduleHideIfAppropriate(): void {
+  clearHideTimer()
+  if (isExpanded || isAnalysisInProgress || isOnGitHubRepo) {
+    return
+  }
+  hideTimer = setTimeout(() => {
+    hideTimer = null
+    if (!isExpanded && !isAnalysisInProgress && !isOnGitHubRepo && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.hide()
+    }
+  }, HIDE_DEBOUNCE_MS)
+}
 
 function clampToWorkArea(
   x: number,
@@ -64,31 +90,27 @@ function getInitialPillPosition(): PillPosition {
   return getDefaultPillPosition()
 }
 
-export async function getWindowStatePayload(): Promise<WindowStatePayload> {
+export function getWindowStatePayload(): WindowStatePayload {
   const alwaysOnTop = mainWindow ? mainWindow.isAlwaysOnTop() : getAlwaysOnTop()
-  let clipboardRepo: WindowStatePayload['clipboardRepo'] = null
-  if (isExpanded) {
-    try {
-      const clipText = await clipboard.readText()
-      clipboardRepo = clipText ? parseGitHubUrl(clipText) : null
-    } catch {
-      clipboardRepo = null
-    }
-  }
-
   return {
     isExpanded,
     alwaysOnTop,
-    clipboardRepo
+    activeRepo: activeDetectedRepo
   }
 }
 
-async function broadcastWindowState(): Promise<WindowStatePayload> {
-  const payload = await getWindowStatePayload()
+function broadcastWindowState(): WindowStatePayload {
+  const payload = getWindowStatePayload()
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('window-state-changed', payload)
   }
   return payload
+}
+
+function broadcastActiveRepo(): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('active-repo-changed', activeDetectedRepo)
+  }
 }
 
 function applyBounds(x: number, y: number, width: number, height: number): void {
@@ -108,6 +130,7 @@ export function createMainWindow(): BrowserWindow {
     height: PILL_SIZE,
     x: currentPillPos.x,
     y: currentPillPos.y,
+    show: false,
     frame: false,
     transparent: true,
     alwaysOnTop,
@@ -149,6 +172,7 @@ export function createMainWindow(): BrowserWindow {
   }
 
   mainWindow.on('closed', () => {
+    clearHideTimer()
     mainWindow = null
   })
 
@@ -159,13 +183,49 @@ export function getMainWindow(): BrowserWindow | null {
   return mainWindow
 }
 
-export async function expandPanel(): Promise<WindowStatePayload> {
+export function setAnalysisInProgress(inProgress: boolean): void {
+  isAnalysisInProgress = inProgress
+  if (!inProgress) {
+    scheduleHideIfAppropriate()
+  }
+}
+
+export function handleBrowserWatcherEvent(event: BrowserWatcherEvent): void {
+  if (event.type === 'self_focus') {
+    clearHideTimer()
+    return
+  }
+
+  if (event.type === 'github_repo') {
+    clearHideTimer()
+    isOnGitHubRepo = true
+    activeDetectedRepo = {
+      owner: event.owner,
+      repo: event.repo,
+      normalizedUrl: event.url
+    }
+    broadcastActiveRepo()
+    broadcastWindowState()
+
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible()) {
+      mainWindow.showInactive()
+    }
+    return
+  }
+
+  // event.type === 'non_github'
+  isOnGitHubRepo = false
+  scheduleHideIfAppropriate()
+}
+
+export function expandPanel(forceOpenSettings = false): WindowStatePayload {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return getWindowStatePayload()
   }
 
+  clearHideTimer()
+
   if (!isExpanded) {
-    // Anchor expanded panel inward toward the center of the display from pill position
     const pillCenter = {
       x: currentPillPos.x + PILL_SIZE / 2,
       y: currentPillPos.y + PILL_SIZE / 2
@@ -196,10 +256,19 @@ export async function expandPanel(): Promise<WindowStatePayload> {
 
   mainWindow.show()
   mainWindow.focus()
-  return broadcastWindowState()
+
+  const payload = broadcastWindowState()
+  if (forceOpenSettings || !getSettingsStatus().hasGeminiApiKey) {
+    mainWindow.webContents.send('open-settings-requested')
+  }
+  return payload
 }
 
-export async function collapsePanel(): Promise<WindowStatePayload> {
+export function openSettingsView(): WindowStatePayload {
+  return expandPanel(true)
+}
+
+export function collapsePanel(): WindowStatePayload {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return getWindowStatePayload()
   }
@@ -216,11 +285,15 @@ export async function collapsePanel(): Promise<WindowStatePayload> {
     applyBounds(clampedPill.x, clampedPill.y, PILL_SIZE, PILL_SIZE)
   }
 
+  scheduleHideIfAppropriate()
   return broadcastWindowState()
 }
 
-export async function togglePanel(): Promise<WindowStatePayload> {
-  return isExpanded ? collapsePanel() : expandPanel()
+export function togglePanel(): WindowStatePayload {
+  if (isExpanded) {
+    return collapsePanel()
+  }
+  return expandPanel(!getSettingsStatus().hasGeminiApiKey)
 }
 
 export function movePillBy(dx: number, dy: number): void {
@@ -248,23 +321,28 @@ export function persistCurrentPillPosition(): void {
   setPillPosition(clamped)
 }
 
-export async function resetPillPosition(): Promise<WindowStatePayload> {
+export function resetPillPosition(): WindowStatePayload {
   const defaultPos = getDefaultPillPosition()
   currentPillPos = defaultPos
   setPillPosition(defaultPos)
 
   if (mainWindow && !mainWindow.isDestroyed()) {
+    clearHideTimer()
     if (isExpanded) {
       isExpanded = false
     }
     applyBounds(defaultPos.x, defaultPos.y, PILL_SIZE, PILL_SIZE)
-    mainWindow.show()
+    if (isOnGitHubRepo) {
+      mainWindow.showInactive()
+    } else {
+      mainWindow.hide()
+    }
   }
 
   return broadcastWindowState()
 }
 
-export async function toggleAlwaysOnTop(): Promise<boolean> {
+export function toggleAlwaysOnTop(): boolean {
   if (!mainWindow || mainWindow.isDestroyed()) {
     return getAlwaysOnTop()
   }
@@ -272,6 +350,6 @@ export async function toggleAlwaysOnTop(): Promise<boolean> {
   const next = !mainWindow.isAlwaysOnTop()
   mainWindow.setAlwaysOnTop(next, 'floating')
   setAlwaysOnTopSetting(next)
-  await broadcastWindowState()
+  broadcastWindowState()
   return next
 }

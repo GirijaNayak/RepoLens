@@ -1,6 +1,6 @@
 import { Menu, Tray, app, nativeImage } from 'electron'
-import { clearAnalysisCache } from './store'
-import { resetPillPosition, togglePanel } from './window'
+import { clearAnalysisCache, getSettingsStatus } from './store'
+import { openSettingsView, resetPillPosition, togglePanel } from './window'
 
 let tray: Tray | null = null
 
@@ -24,7 +24,6 @@ function createTrayIcon() {
         const g = Math.round(70 * (1 - t) + 182 * t)
         const b = Math.round(229 * (1 - t) + 212 * t)
 
-        // Draw simple white "< >" or book/sparkle bars in the center
         const inLeftBar = x >= 10 && x <= 13 && y >= 11 && y <= 20
         const inRightBar = x >= 18 && x <= 21 && y >= 11 && y <= 20
         const inBridge = x >= 13 && x <= 18 && y >= 14 && y <= 17
@@ -57,19 +56,25 @@ export function createTray(): Tray {
 
   const icon = createTrayIcon()
   tray = new Tray(icon)
-  tray.setToolTip('RepoPlain Float — GitHub Repo Explainer')
+  tray.setToolTip('RepoLens — GitHub Repo Assistant')
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'Toggle Floating Widget (Ctrl/Cmd+Shift+G)',
+      label: 'Open Settings',
       click: () => {
-        void togglePanel()
+        openSettingsView()
+      }
+    },
+    {
+      label: 'Show / Hide RepoLens (Ctrl/Cmd+Shift+G)',
+      click: () => {
+        togglePanel()
       }
     },
     {
       label: 'Reset Pill Position',
       click: () => {
-        void resetPillPosition()
+        resetPillPosition()
       }
     },
     {
@@ -80,7 +85,7 @@ export function createTray(): Tray {
     },
     { type: 'separator' },
     {
-      label: 'Quit RepoPlain',
+      label: 'Quit RepoLens',
       click: () => {
         app.quit()
       }
@@ -89,7 +94,11 @@ export function createTray(): Tray {
 
   tray.setContextMenu(contextMenu)
   tray.on('click', () => {
-    void togglePanel()
+    if (!getSettingsStatus().hasGeminiApiKey) {
+      openSettingsView()
+    } else {
+      togglePanel()
+    }
   })
 
   return tray
