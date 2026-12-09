@@ -94,7 +94,7 @@ export function createTray(): Tray {
 
   tray.setContextMenu(contextMenu)
   tray.on('click', () => {
-    if (!getSettingsStatus().hasGeminiApiKey) {
+    if (!getSettingsStatus().hasApiKey) {
       openSettingsView()
     } else {
       togglePanel()

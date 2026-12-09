@@ -1,6 +1,9 @@
 import Store from 'electron-store'
 import {
-  DEFAULT_GEMINI_MODEL,
+  AIProviderSchema,
+  PROVIDER_CONFIGS,
+  isLocalCustomBaseUrl,
+  type AIProvider,
   type AnalyzeRepoSuccess,
   type AppSettings,
   type CachedAnalysisEntry,
@@ -9,8 +12,13 @@ import {
   type SettingsStatus
 } from '../shared/types'
 
+interface StoredSettings extends AppSettings {
+  geminiApiKey?: string
+  geminiModel?: string
+}
+
 interface StoreSchema {
-  settings: AppSettings
+  settings: StoredSettings
   pillPosition: PillPosition | null
   isPinned: boolean
   alwaysOnTop?: boolean
@@ -24,8 +32,10 @@ const store = new Store<StoreSchema>({
   name: 'repolens-data',
   defaults: {
     settings: {
-      geminiApiKey: '',
-      geminiModel: DEFAULT_GEMINI_MODEL
+      aiProvider: 'gemini',
+      aiApiKey: '',
+      aiModel: PROVIDER_CONFIGS.gemini.defaultModel,
+      aiCustomBaseUrl: ''
     },
     pillPosition: null,
     isPinned: true,
@@ -34,27 +44,60 @@ const store = new Store<StoreSchema>({
   }
 })
 
+function resolveProvider(raw?: unknown): AIProvider {
+  const parsed = AIProviderSchema.safeParse(raw)
+  return parsed.success ? parsed.data : 'gemini'
+}
+
 export function getSettings(): AppSettings {
   const saved = store.get('settings')
-  return {
-    geminiApiKey: saved?.geminiApiKey ?? '',
-    geminiModel: saved?.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
+
+  // Automatic zero-friction migration from legacy geminiApiKey / geminiModel
+  if (!saved?.aiApiKey?.trim() && saved?.geminiApiKey?.trim()) {
+    const migrated: AppSettings = {
+      aiProvider: 'gemini',
+      aiApiKey: saved.geminiApiKey.trim(),
+      aiModel: saved.geminiModel?.trim() || PROVIDER_CONFIGS.gemini.defaultModel,
+      aiCustomBaseUrl: saved.aiCustomBaseUrl?.trim() ?? ''
+    }
+    store.set('settings', migrated)
+    return migrated
   }
+
+  const aiProvider = resolveProvider(saved?.aiProvider)
+  return {
+    aiProvider,
+    aiApiKey: saved?.aiApiKey?.trim() ?? '',
+    aiModel: saved?.aiModel?.trim() || PROVIDER_CONFIGS[aiProvider].defaultModel,
+    aiCustomBaseUrl: saved?.aiCustomBaseUrl?.trim() ?? ''
+  }
+}
+
+export function hasConfiguredApiAccess(settings: AppSettings): boolean {
+  if (settings.aiApiKey.trim().length > 0) {
+    return true
+  }
+  return settings.aiProvider === 'custom' && isLocalCustomBaseUrl(settings.aiCustomBaseUrl)
 }
 
 export function getSettingsStatus(): SettingsStatus {
   const settings = getSettings()
   return {
-    geminiApiKey: settings.geminiApiKey,
-    geminiModel: settings.geminiModel,
-    hasGeminiApiKey: settings.geminiApiKey.trim().length > 0
+    aiProvider: settings.aiProvider,
+    aiApiKey: settings.aiApiKey,
+    aiModel: settings.aiModel,
+    aiCustomBaseUrl: settings.aiCustomBaseUrl,
+    hasApiKey: hasConfiguredApiAccess(settings)
   }
 }
 
 export function saveSettings(next: AppSettings): SettingsStatus {
+  const aiProvider = resolveProvider(next.aiProvider)
   store.set('settings', {
-    geminiApiKey: next.geminiApiKey.trim(),
-    geminiModel: next.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
+    aiProvider,
+    aiApiKey: next.aiApiKey.trim(),
+    aiModel: next.aiModel?.trim() || PROVIDER_CONFIGS[aiProvider].defaultModel,
+    aiCustomBaseUrl: next.aiCustomBaseUrl?.trim() ?? ''
   })
   return getSettingsStatus()
 }

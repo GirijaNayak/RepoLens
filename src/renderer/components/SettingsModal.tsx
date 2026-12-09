@@ -1,8 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ExternalLink, Eye, EyeOff, Trash2, X } from 'lucide-react'
 import {
-  DEFAULT_GEMINI_MODEL,
-  GEMINI_MODEL_PRESETS,
+  PROVIDER_CONFIGS,
+  detectProviderFromApiKey,
+  isLocalCustomBaseUrl,
+  type AIProvider,
   type SettingsStatus
 } from '../../shared/types'
 
@@ -14,11 +16,21 @@ interface SettingsModalProps {
   onOpenExternal: (url: string) => void
 }
 
-const GEMINI_KEY_HELP_URL = 'https://aistudio.google.com/apikey'
-const CUSTOM_MODEL_OPTION = '__custom__'
+const PROVIDER_ORDER: AIProvider[] = [
+  'gemini',
+  'openai',
+  'anthropic',
+  'groq',
+  'openrouter',
+  'custom'
+]
 
-function isPresetModel(model: string): boolean {
-  return (GEMINI_MODEL_PRESETS as readonly string[]).includes(model)
+const PROVIDER_KEY_HELP_URLS: Partial<Record<AIProvider, string>> = {
+  gemini: 'https://aistudio.google.com/apikey',
+  openai: 'https://platform.openai.com/api-keys',
+  anthropic: 'https://console.anthropic.com/settings/keys',
+  groq: 'https://console.groq.com/keys',
+  openrouter: 'https://openrouter.ai/keys'
 }
 
 export function SettingsModal({
@@ -28,42 +40,69 @@ export function SettingsModal({
   onSaved,
   onOpenExternal
 }: SettingsModalProps) {
-  const [geminiApiKey, setGeminiApiKey] = useState('')
-  const [selectedPreset, setSelectedPreset] = useState<string>(DEFAULT_GEMINI_MODEL)
-  const [customModel, setCustomModel] = useState('')
-  const [showGemini, setShowGemini] = useState(false)
+  const [aiApiKey, setAiApiKey] = useState('')
+  const [aiProvider, setAiProvider] = useState<AIProvider>('gemini')
+  const [aiModel, setAiModel] = useState(PROVIDER_CONFIGS.gemini.defaultModel)
+  const [aiCustomBaseUrl, setAiCustomBaseUrl] = useState('')
+  const [customEditedProviders, setCustomEditedProviders] = useState<Partial<Record<AIProvider, string>>>({})
+  const [showKey, setShowKey] = useState(false)
   const [saving, setSaving] = useState(false)
   const [cacheNotice, setCacheNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (isOpen && initialSettings) {
-      setGeminiApiKey(initialSettings.geminiApiKey)
-      const currentModel = initialSettings.geminiModel?.trim() || DEFAULT_GEMINI_MODEL
-      if (isPresetModel(currentModel)) {
-        setSelectedPreset(currentModel)
-        setCustomModel('')
-      } else {
-        setSelectedPreset(CUSTOM_MODEL_OPTION)
-        setCustomModel(currentModel)
-      }
+      const provider = initialSettings.aiProvider ?? 'gemini'
+      const model = initialSettings.aiModel?.trim() || PROVIDER_CONFIGS[provider].defaultModel
+      setAiApiKey(initialSettings.aiApiKey)
+      setAiProvider(provider)
+      setAiModel(model)
+      setAiCustomBaseUrl(initialSettings.aiCustomBaseUrl ?? '')
+      setCustomEditedProviders(
+        model !== PROVIDER_CONFIGS[provider].defaultModel ? { [provider]: model } : {}
+      )
       setCacheNotice(null)
     }
   }, [isOpen, initialSettings])
 
   if (!isOpen) return null
 
-  const resolvedModel =
-    selectedPreset === CUSTOM_MODEL_OPTION
-      ? customModel.trim() || DEFAULT_GEMINI_MODEL
-      : selectedPreset
+  const detectedProvider = detectProviderFromApiKey(aiApiKey)
+  const activeConfig = PROVIDER_CONFIGS[aiProvider]
+  const keyHelpUrl = PROVIDER_KEY_HELP_URLS[aiProvider]
+  const hasAccessReady =
+    aiApiKey.trim().length > 0 || (aiProvider === 'custom' && isLocalCustomBaseUrl(aiCustomBaseUrl))
+
+  const switchProvider = (nextProvider: AIProvider) => {
+    setAiProvider(nextProvider)
+    const remembered = customEditedProviders[nextProvider]
+    setAiModel(remembered || PROVIDER_CONFIGS[nextProvider].defaultModel)
+  }
+
+  const handleApiKeyChange = (value: string) => {
+    setAiApiKey(value)
+    const detected = detectProviderFromApiKey(value)
+    if (detected && detected !== aiProvider) {
+      switchProvider(detected)
+    }
+  }
+
+  const handleModelChange = (value: string) => {
+    setAiModel(value)
+    setCustomEditedProviders((prev) => ({
+      ...prev,
+      [aiProvider]: value
+    }))
+  }
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setSaving(true)
     try {
       const updated = await window.repoLens.saveSettings({
-        geminiApiKey: geminiApiKey.trim(),
-        geminiModel: resolvedModel
+        aiProvider,
+        aiApiKey: aiApiKey.trim(),
+        aiModel: aiModel.trim() || PROVIDER_CONFIGS[aiProvider].defaultModel,
+        aiCustomBaseUrl: aiCustomBaseUrl.trim()
       })
       onSaved(updated)
       onClose()
@@ -100,83 +139,136 @@ export function SettingsModal({
         </div>
 
         <div className="p-3.5 space-y-3">
-          {!geminiApiKey.trim() && (
+          {!hasAccessReady && (
             <div className="rounded-lg bg-[#1A1205] border border-[#F5A623]/40 px-2.5 py-2 text-xs text-[#F5A623] leading-relaxed">
-              Add your Gemini API Key to start summarizing repositories.
+              Add any AI API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to start.
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-3">
+            {/* 1. API Key Input First with Live Auto-Detect Badge */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="gemini-key" className="text-xs font-medium text-[#EDEDED]">
-                  Gemini API Key
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="ai-api-key" className="text-xs font-medium text-[#EDEDED]">
+                  API Key
                 </label>
-                <button
-                  type="button"
-                  onClick={() => onOpenExternal(GEMINI_KEY_HELP_URL)}
-                  className="geist-focus inline-flex items-center gap-1 text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors cursor-pointer rounded"
-                >
-                  <span>Get API Key</span>
-                  <ExternalLink className="w-2.5 h-2.5" />
-                </button>
+                {detectedProvider ? (
+                  <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#22C55E]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E]" />
+                    <span>{PROVIDER_CONFIGS[detectedProvider].shortLabel} detected</span>
+                  </span>
+                ) : (
+                  keyHelpUrl && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenExternal(keyHelpUrl)}
+                      className="geist-focus inline-flex items-center gap-1 text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors cursor-pointer rounded"
+                    >
+                      <span>Get {activeConfig.shortLabel} key</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </button>
+                  )
+                )}
               </div>
               <div className="relative">
                 <input
-                  id="gemini-key"
-                  type={showGemini ? 'text' : 'password'}
-                  value={geminiApiKey}
-                  onChange={(e) => setGeminiApiKey(e.target.value)}
-                  placeholder="AIza..."
+                  id="ai-api-key"
+                  type={showKey ? 'text' : 'password'}
+                  value={aiApiKey}
+                  onChange={(e) => handleApiKeyChange(e.target.value)}
+                  placeholder="Paste AIza..., sk-..., sk-ant-..., or gsk_..."
                   className="w-full rounded-[6px] bg-[#000000] border border-[#242424] focus:border-[#EDEDED] focus:outline-none px-3 py-2 pr-9 font-mono text-xs text-[#EDEDED] placeholder:text-[#71717A] transition-colors"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowGemini((v) => !v)}
-                  aria-label={showGemini ? 'Hide Gemini API key' : 'Show Gemini API key'}
+                  onClick={() => setShowKey((v) => !v)}
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
                   className="geist-focus absolute right-2.5 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#EDEDED] cursor-pointer rounded"
                 >
-                  {showGemini ? (
+                  {showKey ? (
                     <EyeOff className="w-3.5 h-3.5" />
                   ) : (
                     <Eye className="w-3.5 h-3.5" />
                   )}
                 </button>
               </div>
-              <p className="text-[11px] text-[#71717A]">
-                Stored locally on your device and used only in the background process.
-              </p>
             </div>
 
+            {/* 2. Provider Dropdown */}
             <div className="space-y-1.5">
-              <label htmlFor="gemini-model" className="block text-xs font-medium text-[#EDEDED]">
-                Gemini Model
+              <label htmlFor="ai-provider" className="block text-xs font-medium text-[#EDEDED]">
+                Provider
               </label>
               <select
-                id="gemini-model"
-                value={selectedPreset}
-                onChange={(e) => setSelectedPreset(e.target.value)}
-                className="w-full rounded-[6px] bg-[#000000] border border-[#242424] focus:border-[#EDEDED] focus:outline-none px-3 py-2 font-mono text-xs text-[#EDEDED] transition-colors"
+                id="ai-provider"
+                value={aiProvider}
+                onChange={(e) => switchProvider(e.target.value as AIProvider)}
+                className="w-full rounded-[6px] bg-[#000000] border border-[#242424] focus:border-[#EDEDED] focus:outline-none px-3 py-2 text-xs text-[#EDEDED] transition-colors"
               >
-                <option value="gemini-3.5-flash-lite">
-                  gemini-3.5-flash-lite (Default — Free Tier)
-                </option>
-                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                <option value="gemini-4-neon">gemini-4-neon</option>
-                <option value={CUSTOM_MODEL_OPTION}>Custom model ID...</option>
+                {PROVIDER_ORDER.map((key) => (
+                  <option key={key} value={key}>
+                    {PROVIDER_CONFIGS[key].label}
+                  </option>
+                ))}
               </select>
+            </div>
 
-              {selectedPreset === CUSTOM_MODEL_OPTION && (
+            {/* 3. Model Input + Clickable Preset Chips */}
+            <div className="space-y-1.5">
+              <label htmlFor="ai-model" className="block text-xs font-medium text-[#EDEDED]">
+                Model
+              </label>
+              <input
+                id="ai-model"
+                type="text"
+                value={aiModel}
+                onChange={(e) => handleModelChange(e.target.value)}
+                placeholder={activeConfig.defaultModel}
+                className="w-full rounded-[6px] bg-[#000000] border border-[#242424] focus:border-[#EDEDED] focus:outline-none px-3 py-2 font-mono text-xs text-[#EDEDED] placeholder:text-[#71717A] transition-colors"
+              />
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                {activeConfig.presets.map((preset) => {
+                  const isActive = aiModel.trim() === preset
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => handleModelChange(preset)}
+                      className={`geist-focus px-2 py-0.5 rounded-full font-mono text-[10px] border transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-[#EDEDED] text-[#000000] border-[#EDEDED] font-medium'
+                          : 'bg-[#111111] text-[#A1A1AA] border-[#242424] hover:border-[#3F3F46] hover:text-[#EDEDED]'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* 4. Conditional Base URL Input (Custom OpenAI-Compatible only) */}
+            {aiProvider === 'custom' && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="ai-custom-base-url"
+                  className="block text-xs font-medium text-[#EDEDED]"
+                >
+                  Base URL
+                </label>
                 <input
+                  id="ai-custom-base-url"
                   type="text"
-                  value={customModel}
-                  onChange={(e) => setCustomModel(e.target.value)}
-                  placeholder="e.g. gemini-3.5-flash-lite"
-                  aria-label="Custom Gemini model ID"
+                  value={aiCustomBaseUrl}
+                  onChange={(e) => setAiCustomBaseUrl(e.target.value)}
+                  placeholder="https://api.deepseek.com/v1"
                   className="w-full rounded-[6px] bg-[#000000] border border-[#242424] focus:border-[#EDEDED] focus:outline-none px-3 py-2 font-mono text-xs text-[#EDEDED] placeholder:text-[#71717A] transition-colors"
                 />
-              )}
-            </div>
+                <p className="text-[11px] text-[#71717A]">
+                  Local Ollama (http://localhost:11434/v1) works with an empty API key.
+                </p>
+              </div>
+            )}
 
             {cacheNotice && (
               <p className="text-[11px] text-[#22C55E] bg-[#111111] border border-[#242424] rounded-[6px] px-2.5 py-1.5">

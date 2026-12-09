@@ -7,10 +7,11 @@ vi.mock('electron', () => ({
 import { BrowserWatcher, type BrowserWatcherEvent } from '../src/main/browserWatcher'
 import {
   buildQaContents,
-  executeWithGeminiBackoff,
-  formatGeminiErrorMessage,
+  executeWithBackoff,
+  extractJsonString,
+  formatAIErrorMessage,
   groundSourceFiles
-} from '../src/main/gemini'
+} from '../src/main/ai'
 import {
   determineAnalysisMode,
   isExcludedPath,
@@ -20,6 +21,7 @@ import {
 import {
   AppSettingsSchema,
   DEFAULT_GEMINI_MODEL,
+  detectProviderFromApiKey,
   extractGitHubRepoFromBrowserUrl,
   parseGitHubRepoFromWindowTitle,
   type RepoAnalysisResult
@@ -180,11 +182,13 @@ describe('groundSourceFiles', () => {
   })
 })
 
-describe('Gemini model defaults and Q&A contents', () => {
-  it('defaults geminiModel to gemini-3.5-flash-lite', () => {
-    const parsed = AppSettingsSchema.parse({ geminiApiKey: 'key', githubToken: '' })
+describe('AI provider defaults and Q&A contents', () => {
+  it('defaults aiProvider to gemini and aiModel to gemini-3.5-flash-lite', () => {
+    const parsed = AppSettingsSchema.parse({ aiApiKey: 'AIzaTestKey' })
     expect(DEFAULT_GEMINI_MODEL).toBe('gemini-3.5-flash-lite')
-    expect(parsed.geminiModel).toBe('gemini-3.5-flash-lite')
+    expect(parsed.aiProvider).toBe('gemini')
+    expect(parsed.aiModel).toBe('gemini-3.5-flash-lite')
+    expect(parsed.aiCustomBaseUrl).toBe('')
   })
 
   it('guarantees the final item in Q&A contents has role user and caps history to 6 messages', () => {
@@ -312,32 +316,36 @@ describe('parseGitHubRepoFromWindowTitle', () => {
   })
 })
 
-describe('Gemini backoff retry and error formatting', () => {
+describe('AI backoff retry and error formatting', () => {
   it('formats 503, 429, and auth errors cleanly without raw JSON', () => {
     expect(
-      formatGeminiErrorMessage(
-        new Error('{"error":{"code":503,"message":"High demand","status":"UNAVAILABLE"}}')
+      formatAIErrorMessage(
+        new Error('{"error":{"code":503,"message":"High demand","status":"UNAVAILABLE"}}'),
+        'gemini'
       )
     ).toBe('Gemini is temporarily experiencing high demand. Please click Retry in a few seconds.')
 
     expect(
-      formatGeminiErrorMessage(
-        new Error('{"error":{"code":429,"message":"Quota","status":"RESOURCE_EXHAUSTED"}}')
+      formatAIErrorMessage(
+        new Error('{"error":{"code":429,"message":"Quota","status":"RESOURCE_EXHAUSTED"}}'),
+        'groq'
       )
-    ).toBe('Gemini rate limit reached. Please wait a minute and try again.')
+    ).toBe('Groq rate limit reached. Please wait a minute and try again.')
 
     expect(
-      formatGeminiErrorMessage(
-        new Error('{"error":{"code":401,"message":"Bad key","status":"API_KEY_INVALID"}}')
+      formatAIErrorMessage(
+        new Error('{"error":{"code":401,"message":"Bad key","status":"API_KEY_INVALID"}}'),
+        'openai'
       )
-    ).toBe('Your Gemini API key appears invalid. Please check it in Settings.')
+    ).toBe('Your OpenAI API key appears invalid. Please check it in Settings.')
   })
 
   it('retries 503 twice with 2s/4s backoff then falls back from gemini-3.5-flash-lite to gemini-3.8-flash', async () => {
     const modelsCalled: string[] = []
     const delays: number[] = []
 
-    const result = await executeWithGeminiBackoff(
+    const result = await executeWithBackoff(
+      'gemini',
       'gemini-3.5-flash-lite',
       async (modelName) => {
         modelsCalled.push(modelName)
@@ -359,6 +367,38 @@ describe('Gemini backoff retry and error formatting', () => {
       'gemini-3.8-flash'
     ])
     expect(delays).toEqual([2000, 4000])
+  })
+})
+
+describe('detectProviderFromApiKey', () => {
+  it('detects provider prefixes accurately and returns null for unknown strings', () => {
+    expect(detectProviderFromApiKey('  AIzaSyDemo123  ')).toBe('gemini')
+    expect(detectProviderFromApiKey('sk-ant-api03-demo')).toBe('anthropic')
+    expect(detectProviderFromApiKey('gsk_demo_groq_key')).toBe('groq')
+    expect(detectProviderFromApiKey('sk-or-v1-demo-openrouter')).toBe('openrouter')
+    expect(detectProviderFromApiKey('sk-proj-demo-openai')).toBe('openai')
+    expect(detectProviderFromApiKey('unknown-token-123')).toBeNull()
+    expect(detectProviderFromApiKey('')).toBeNull()
+  })
+})
+
+describe('extractJsonString', () => {
+  it('extracts valid JSON from fenced markdown blocks and conversational text', () => {
+    const fenced = '```json\n{"project_name": "RepoLens", "count": 2}\n```'
+    expect(JSON.parse(extractJsonString(fenced))).toEqual({
+      project_name: 'RepoLens',
+      count: 2
+    })
+
+    const conversational =
+      'Sure! Here is the structured analysis you requested:\n```json\n{"a": 1, "nested": {"b": true}}\n```\nLet me know if you need anything else!'
+    expect(JSON.parse(extractJsonString(conversational))).toEqual({
+      a: 1,
+      nested: { b: true }
+    })
+
+    const plainWrapped = 'Result: {"ok": true} — done.'
+    expect(JSON.parse(extractJsonString(plainWrapped))).toEqual({ ok: true })
   })
 })
 

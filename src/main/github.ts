@@ -453,8 +453,10 @@ export async function fetchRepoMetadataAndHead(
 
 export async function fetchRepoFiles(
   metadata: RepoMetadata,
-  githubToken?: string
+  options?: { maxCodeChars?: number; githubToken?: string }
 ): Promise<{ ok: true; context: FetchedRepoContext } | { ok: false; error: AnalyzeRepoError }> {
+  const maxCodeChars = options?.maxCodeChars ?? MAX_TOTAL_CHARS
+  const githubToken = options?.githubToken
   const headers = buildGitHubHeaders(githubToken)
   const treeUrl = `https://api.github.com/repos/${encodeURIComponent(metadata.owner)}/${encodeURIComponent(metadata.repo)}/git/trees/${encodeURIComponent(metadata.commitSha)}?recursive=1`
 
@@ -531,7 +533,7 @@ export async function fetchRepoFiles(
   let totalChars = 0
 
   for (let i = 0; i < candidatePaths.length; i += FETCH_BATCH_SIZE) {
-    if (totalChars >= MAX_TOTAL_CHARS) {
+    if (totalChars >= maxCodeChars) {
       break
     }
 
@@ -544,7 +546,7 @@ export async function fetchRepoFiles(
 
     for (const file of results) {
       if (!file) continue
-      const remainingBudget = MAX_TOTAL_CHARS - totalChars
+      const remainingBudget = maxCodeChars - totalChars
       if (remainingBudget <= 200) {
         break
       }
@@ -557,7 +559,7 @@ export async function fetchRepoFiles(
       collectedFiles.push({ path: file.path, content })
       totalChars += content.length
 
-      if (totalChars >= MAX_TOTAL_CHARS) {
+      if (totalChars >= maxCodeChars) {
         break
       }
     }

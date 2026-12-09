@@ -6,17 +6,18 @@ import {
   AskRepoQuestionRequestSchema,
   CacheKeySchema,
   ExternalUrlSchema,
+  PROVIDER_CONFIGS,
   type AnalysisProgressEvent,
   type AnalyzeRepoResponse,
   type AskRepoQuestionResponse
 } from '../shared/types'
 import { BrowserWatcher } from './browserWatcher'
 import {
-  analyzeRepoWithGemini,
-  askRepoQuestionWithGemini,
-  formatGeminiErrorMessage,
+  analyzeRepoWithAI,
+  askRepoQuestionWithAI,
+  formatAIErrorMessage,
   saveRepoChatContext
-} from './gemini'
+} from './ai'
 import {
   fetchRepoFiles,
   fetchRepoMetadataAndHead,
@@ -30,6 +31,7 @@ import {
   getHistory,
   getSettings,
   getSettingsStatus,
+  hasConfiguredApiAccess,
   loadCachedAnalysisByKey,
   saveCachedAnalysis,
   saveSettings,
@@ -78,11 +80,11 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
   const { url, forceRefresh } = parsedInput.data
 
   const settings = getSettings()
-  if (!settings.geminiApiKey.trim()) {
+  if (!hasConfiguredApiAccess(settings)) {
     return {
       ok: false,
       code: 'MISSING_API_KEY',
-      message: 'Add your Gemini API Key to start summarizing repositories.'
+      message: 'Add any AI API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to start.'
     }
   }
 
@@ -131,7 +133,8 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
       stage: 'files',
       message: 'Reading key project files and structure...'
     })
-    const filesResult = await fetchRepoFiles(metadata)
+    const maxCodeChars = PROVIDER_CONFIGS[settings.aiProvider].maxCodeChars
+    const filesResult = await fetchRepoFiles(metadata, { maxCodeChars })
     if (!filesResult.ok) {
       return filesResult.error
     }
@@ -141,11 +144,7 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
       message: 'Translating the codebase into plain English...'
     })
 
-    const analysis = await analyzeRepoWithGemini(
-      settings.geminiApiKey,
-      filesResult.context,
-      settings.geminiModel
-    )
+    const analysis = await analyzeRepoWithAI(settings, filesResult.context)
     const analyzedAt = Date.now()
 
     saveRepoChatContext(
@@ -180,7 +179,7 @@ async function handleAnalyzeRepo(rawPayload: unknown): Promise<AnalyzeRepoRespon
     return {
       ok: false,
       code: 'LLM_ERROR',
-      message: formatGeminiErrorMessage(err)
+      message: formatAIErrorMessage(err, settings.aiProvider)
     }
   } finally {
     setAnalysisInProgress(false)
@@ -278,23 +277,20 @@ function registerIpcHandlers(): void {
       }
 
       const settings = getSettings()
-      if (!settings.geminiApiKey.trim()) {
+      if (!hasConfiguredApiAccess(settings)) {
         return {
           ok: false,
-          message: 'Add your Gemini API Key to start summarizing repositories.'
+          message: 'Add any AI API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to start.'
         }
       }
 
       try {
-        const answer = await askRepoQuestionWithGemini(settings.geminiApiKey, {
-          ...parsed.data,
-          model: settings.geminiModel
-        })
+        const answer = await askRepoQuestionWithAI(settings, parsed.data)
         return { ok: true, answer }
       } catch (err) {
         return {
           ok: false,
-          message: formatGeminiErrorMessage(err)
+          message: formatAIErrorMessage(err, settings.aiProvider)
         }
       }
     }

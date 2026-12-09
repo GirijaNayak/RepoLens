@@ -54,17 +54,101 @@ export const AnalyzeRepoRequestSchema = z.object({
 
 export type AnalyzeRepoRequest = z.input<typeof AnalyzeRepoRequestSchema>
 
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite'
+export type AIProvider = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter' | 'custom'
 
-export const GEMINI_MODEL_PRESETS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-4-neon'
-] as const
+export const AIProviderSchema = z.enum([
+  'gemini',
+  'openai',
+  'anthropic',
+  'groq',
+  'openrouter',
+  'custom'
+])
+
+export interface ProviderConfig {
+  label: string
+  shortLabel: string
+  defaultModel: string
+  presets: readonly string[]
+  maxCodeChars: number
+}
+
+export const PROVIDER_CONFIGS: Record<AIProvider, ProviderConfig> = {
+  gemini: {
+    label: 'Google Gemini',
+    shortLabel: 'Gemini',
+    defaultModel: 'gemini-3.5-flash-lite',
+    presets: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-pro'],
+    maxCodeChars: 120_000
+  },
+  openai: {
+    label: 'OpenAI',
+    shortLabel: 'OpenAI',
+    defaultModel: 'gpt-4o-mini',
+    presets: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    maxCodeChars: 100_000
+  },
+  anthropic: {
+    label: 'Anthropic Claude',
+    shortLabel: 'Anthropic',
+    defaultModel: 'claude-haiku-4-5',
+    presets: ['claude-haiku-4-5', 'claude-sonnet-4-5'],
+    maxCodeChars: 100_000
+  },
+  groq: {
+    label: 'Groq (Fast)',
+    shortLabel: 'Groq',
+    defaultModel: 'llama-3.3-70b-versatile',
+    presets: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+    maxCodeChars: 28_000
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    shortLabel: 'OpenRouter',
+    defaultModel: 'google/gemini-2.5-flash',
+    presets: ['google/gemini-2.5-flash', 'openai/gpt-4o-mini', 'anthropic/claude-3.5-haiku'],
+    maxCodeChars: 90_000
+  },
+  custom: {
+    label: 'Custom (OpenAI-Compatible)',
+    shortLabel: 'Custom',
+    defaultModel: 'deepseek-chat',
+    presets: ['deepseek-chat', 'mistral-small-latest'],
+    maxCodeChars: 60_000
+  }
+}
+
+export const DEFAULT_GEMINI_MODEL = PROVIDER_CONFIGS.gemini.defaultModel
+
+export function detectProviderFromApiKey(apiKey: string): AIProvider | null {
+  const trimmed = apiKey.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('AIza')) return 'gemini'
+  if (trimmed.startsWith('sk-ant-')) return 'anthropic'
+  if (trimmed.startsWith('gsk_')) return 'groq'
+  if (trimmed.startsWith('sk-or-')) return 'openrouter'
+  if (trimmed.startsWith('sk-')) return 'openai'
+  return null
+}
+
+export function isLocalCustomBaseUrl(baseUrl: string): boolean {
+  const trimmed = baseUrl.trim()
+  if (!trimmed) return false
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+    const host = parsed.hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]'
+  } catch {
+    return false
+  }
+}
 
 export const AppSettingsSchema = z.object({
-  geminiApiKey: z.string().trim().default(''),
-  geminiModel: z.string().trim().optional().default(DEFAULT_GEMINI_MODEL)
+  aiProvider: AIProviderSchema.optional().default('gemini'),
+  aiApiKey: z.string().trim().default(''),
+  aiModel: z.string().trim().optional().default(DEFAULT_GEMINI_MODEL),
+  aiCustomBaseUrl: z.string().trim().optional().default('')
 })
 
 export type AppSettings = z.infer<typeof AppSettingsSchema>
@@ -398,9 +482,11 @@ export interface WindowStatePayload {
 }
 
 export interface SettingsStatus {
-  geminiApiKey: string
-  geminiModel: string
-  hasGeminiApiKey: boolean
+  aiProvider: AIProvider
+  aiApiKey: string
+  aiModel: string
+  aiCustomBaseUrl: string
+  hasApiKey: boolean
 }
 
 export interface RepoLensAPI {

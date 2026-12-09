@@ -303,7 +303,7 @@ export function expandPanel(forceOpenSettings = false): WindowStatePayload {
 
   broadcastActiveRepo()
   const payload = broadcastWindowState()
-  if (forceOpenSettings || !getSettingsStatus().hasGeminiApiKey) {
+  if (forceOpenSettings || !getSettingsStatus().hasApiKey) {
     mainWindow.webContents.send('open-settings-requested')
   }
   return payload
@@ -405,7 +405,7 @@ export function togglePanel(): WindowStatePayload {
   if (isExpanded) {
     return collapsePanel()
   }
-  return expandPanel(!getSettingsStatus().hasGeminiApiKey)
+  return expandPanel(!getSettingsStatus().hasApiKey)
 }
 
 export function movePillBy(dx: number, dy: number): void {

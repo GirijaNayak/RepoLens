@@ -64,7 +64,7 @@ export function ExpandedPanel({
     void window.repoLens.getSettings().then((status) => {
       if (mounted) {
         setSettingsStatus(status)
-        if (!status.hasGeminiApiKey) {
+        if (!status.hasApiKey) {
           setSettingsOpen(true)
         }
       }
@@ -112,11 +112,11 @@ export function ExpandedPanel({
   }
 
   const runAnalysis = async (targetUrl: string, forceRefresh = false) => {
-    if (settingsStatus && !settingsStatus.hasGeminiApiKey) {
+    if (settingsStatus && !settingsStatus.hasApiKey) {
       setError({
         ok: false,
         code: 'MISSING_API_KEY',
-        message: 'Add your Gemini API Key to start summarizing repositories.'
+        message: 'Add any AI API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to start.'
       })
       setSettingsOpen(true)
       return
@@ -183,7 +183,7 @@ export function ExpandedPanel({
     !isLoading
 
   const showMissingKeyBanner =
-    settingsStatus !== null && !settingsStatus.hasGeminiApiKey && !settingsOpen
+    settingsStatus !== null && !settingsStatus.hasApiKey && !settingsOpen
 
   return (
     <div className="relative w-full h-full p-1.5">
@@ -265,7 +265,7 @@ export function ExpandedPanel({
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              title="Settings (Gemini API Key)"
+              title="Settings (AI Provider & API Key)"
               aria-label="Open settings"
               className={`geist-focus w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
                 showMissingKeyBanner
@@ -328,10 +328,10 @@ export function ExpandedPanel({
                   <KeyRound className="w-4 h-4 text-[#F5A623] shrink-0 mt-0.5" />
                   <div className="space-y-1">
                     <h3 className="text-xs font-semibold text-[#F5A623]">
-                      Gemini API Key Required
+                      API Key Needed
                     </h3>
                     <p className="text-xs text-[#EDEDED]/90 leading-relaxed">
-                      Add your Gemini API Key to start summarizing repositories.
+                      Add any AI API key (Gemini, OpenAI, Claude, Groq, OpenRouter) to start.
                     </p>
                   </div>
                 </div>
@@ -342,14 +342,6 @@ export function ExpandedPanel({
                     className="geist-focus px-3 py-1.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] text-[#000000] text-xs font-medium transition-colors cursor-pointer"
                   >
                     Open Settings
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openExternal('https://aistudio.google.com/apikey')}
-                    className="geist-focus inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] bg-[#0A0A0A] hover:bg-[#1A1A1A] border border-[#262626] hover:border-[#3F3F46] text-xs text-[#EDEDED] transition-colors cursor-pointer"
-                  >
-                    <span>Get API Key</span>
-                    <ExternalLink className="w-3 h-3 text-[#71717A]" />
                   </button>
                 </div>
               </div>
@@ -648,7 +640,7 @@ export function ExpandedPanel({
         }}
         onSaved={(updated) => {
           setSettingsStatus(updated)
-          if (error?.code === 'MISSING_API_KEY' && updated.hasGeminiApiKey) {
+          if (error?.code === 'MISSING_API_KEY' && updated.hasApiKey) {
             setError(null)
           }
         }}
