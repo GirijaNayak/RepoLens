@@ -1,20 +1,23 @@
-# RepoPlain Float
+# RepoLens
 
-**RepoPlain Float** is a lightweight, always-on-top floating desktop widget that explains any public GitHub repository in clear, everyday English — without cloning code or burying you in technical jargon.
+**RepoLens** is a context-aware, always-on-top floating desktop assistant that stays completely hidden until you open a GitHub repository in your browser — then lets you summarize it in plain English with a single click.
 
-## Features
+## How It Works
 
-- **Floating Pill & Expandable Panel:** Starts as a compact draggable `64×64` pill and expands into a `460×680` floating card anchored inside your screen.
-- **Clipboard Auto-Detect:** Automatically spots GitHub repository links in your clipboard on expand for one-click explanations.
-- **Plain-English Breakdown:** Generates a jargon-free one-liner, everyday real-world analogy, target personas, key capabilities, step-by-step story walkthrough (with clickable source file links), simplified Mermaid flow diagram, and Jargon Translator.
-- **Recent Repos History:** Instantly reopen previously analyzed repositories from the local commit-SHA cache.
-- **Ask About This Repo:** Built-in follow-up Q&A bar with starter prompts to ask plain-English questions about the loaded repository.
+1. **Zero Clutter:** RepoLens stays hidden in your system tray while you work in other apps or browse non-GitHub pages.
+2. **Automatic Browser Detection:** Open any public GitHub repository in Chrome, Edge, Brave, Firefox, Opera, Vivaldi, or Arc (plus Safari on macOS), and the floating RepoLens pill automatically appears without stealing focus.
+3. **One-Click Plain-English Guide:** Click the pill and press **Summarize This Repo** to get a jargon-free summary, everyday analogy, step-by-step story walkthrough with clickable source file links, Mermaid flow diagram, Jargon Translator, and follow-up Q&A.
+4. **Recent Repos History:** Reopen any previously summarized repository instantly from your local commit-SHA cache.
+
+## Supported Browsers
+
+- **Windows:** Google Chrome (`chrome`), Microsoft Edge (`msedge`), Brave (`brave`), Mozilla Firefox (`firefox`), Opera (`opera`), Vivaldi (`vivaldi`), Arc (`arc`)
+- **macOS:** Google Chrome, Microsoft Edge, Brave Browser, Arc, Safari, Firefox
 
 ## Prerequisites
 
 - **Node.js 20+** (Node.js 22+ recommended)
-- **Gemini API Key** (free key from [Google AI Studio](https://aistudio.google.com/apikey), configured inside the app's Settings)
-- **GitHub Personal Access Token** *(optional)* — raises GitHub API rate limits from 60 to 5,000 requests/hour
+- **Gemini API Key only** (get a free key from [Google AI Studio](https://aistudio.google.com/apikey) and paste it in **Open Settings** from the system tray — no GitHub token required)
 
 ## Commands
 
@@ -41,9 +44,10 @@ npm run dist:mac
 
 ## Shortcuts & System Tray
 
-- **Global Shortcut:** Press `Ctrl+Shift+G` (Windows/Linux) or `Cmd+Shift+G` (macOS) anywhere to toggle the floating panel.
+- **Global Shortcut:** Press `Ctrl+Shift+G` (Windows/Linux) or `Cmd+Shift+G` (macOS) to show/hide RepoLens anytime (opens Settings automatically if your Gemini API key isn't configured yet).
 - **System Tray Menu:**
-  - `Toggle Floating Widget (Ctrl/Cmd+Shift+G)`
+  - `Open Settings` — opens Settings directly so you can enter your Gemini API Key
+  - `Show / Hide RepoLens (Ctrl/Cmd+Shift+G)`
   - `Reset Pill Position` — moves the floating pill back to the bottom-right corner
   - `Clear Local Cache` — clears cached repository analyses
-  - `Quit RepoPlain`
+  - `Quit RepoLens`
