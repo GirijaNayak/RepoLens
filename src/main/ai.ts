@@ -1,13 +1,24 @@
 import { GoogleGenAI, Type, type Content, type Schema } from '@google/genai'
 import {
+  FileAnalysisResultSchema,
+  IssueAnalysisResultSchema,
   PROVIDER_CONFIGS,
+  PullRequestAnalysisResultSchema,
   RepoAnalysisResultSchema,
   type AIProvider,
   type AppSettings,
+  type FileAnalysisResult,
+  type IssueAnalysisResult,
+  type PullRequestAnalysisResult,
   type RepoAnalysisResult,
   type RepoChatMessage
 } from '../shared/types'
-import type { FetchedRepoContext } from './github'
+import type {
+  FetchedFileContext,
+  FetchedIssueContext,
+  FetchedPullRequestContext,
+  FetchedRepoContext
+} from './github'
 
 const ANALYSIS_TIMEOUT_MS = 45_000
 const QA_TIMEOUT_MS = 30_000
@@ -30,19 +41,20 @@ interface RepoChatContext {
 const repoChatContexts = new Map<string, RepoChatContext>()
 
 function buildRepoContextKey(owner: string, repo: string): string {
-  return `${owner.toLowerCase()}/${repo.toLowerCase()}`
+  return `repo:${owner.toLowerCase()}/${repo.toLowerCase()}`
 }
 
 export function saveRepoChatContext(
   owner: string,
   repo: string,
   treeSummary: string,
-  analysis: RepoAnalysisResult
+  analysis: RepoAnalysisResult | PullRequestAnalysisResult | IssueAnalysisResult | FileAnalysisResult,
+  contextKey?: string
 ): void {
-  const key = buildRepoContextKey(owner, repo)
+  const key = contextKey || buildRepoContextKey(owner, repo)
   repoChatContexts.delete(key)
   repoChatContexts.set(key, {
-    treeSummary: treeSummary.trim() || '(Directory map unavailable from cache)',
+    treeSummary: treeSummary.trim() || '(Context details unavailable from cache)',
     analysisJson: JSON.stringify(analysis)
   })
 
@@ -53,7 +65,14 @@ export function saveRepoChatContext(
   }
 }
 
-export function getRepoChatContext(owner: string, repo: string): RepoChatContext | null {
+export function getRepoChatContext(
+  owner: string,
+  repo: string,
+  contextKey?: string
+): RepoChatContext | null {
+  if (contextKey && repoChatContexts.has(contextKey)) {
+    return repoChatContexts.get(contextKey) ?? null
+  }
   return repoChatContexts.get(buildRepoContextKey(owner, repo)) ?? null
 }
 
@@ -295,7 +314,372 @@ export function groundSourceFiles(
   }
 }
 
-class AIProviderError extends Error {
+export function groundPullRequestFiles(
+  result: PullRequestAnalysisResult,
+  changedFilePaths: Set<string>
+): PullRequestAnalysisResult {
+  return {
+    ...result,
+    what_changed: result.what_changed.map((group) => ({
+      ...group,
+      files: group.files
+        .map((f) => f.trim().replace(/^\.?\//, ''))
+        .filter((f) => f.length > 0 && changedFilePaths.has(f))
+    }))
+  }
+}
+
+const GEMINI_PR_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    kind: { type: Type.STRING, enum: ['pull_request'] },
+    pr_number: { type: Type.INTEGER },
+    title: { type: Type.STRING },
+    state_label: { type: Type.STRING, enum: ['Open', 'Merged', 'Closed', 'Draft'] },
+    one_liner: { type: Type.STRING },
+    why_it_matters: { type: Type.STRING },
+    what_changed: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          area: { type: Type.STRING },
+          plain_summary: { type: Type.STRING },
+          files: { type: Type.ARRAY, items: { type: Type.STRING } }
+        },
+        required: ['area', 'plain_summary', 'files']
+      }
+    },
+    risk_flags: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          severity: { type: Type.STRING, enum: ['low', 'medium', 'high'] },
+          title: { type: Type.STRING },
+          explanation: { type: Type.STRING }
+        },
+        required: ['severity', 'title', 'explanation']
+      }
+    },
+    verdict: { type: Type.STRING },
+    jargon_translator: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          term: { type: Type.STRING },
+          plain_english: { type: Type.STRING }
+        },
+        required: ['term', 'plain_english']
+      }
+    }
+  },
+  required: [
+    'kind',
+    'pr_number',
+    'title',
+    'state_label',
+    'one_liner',
+    'why_it_matters',
+    'what_changed',
+    'risk_flags',
+    'verdict',
+    'jargon_translator'
+  ]
+}
+
+const PR_JSON_SCHEMA_PROMPT = `You MUST respond ONLY with a single valid JSON object (no markdown fences, no commentary) matching this exact TypeScript shape:
+{
+  "kind": "pull_request",
+  "pr_number": number,
+  "title": string,
+  "state_label": "Open" | "Merged" | "Closed" | "Draft",
+  "one_liner": string, // Max 22 words, plain English
+  "why_it_matters": string, // 2-3 sentences on real-world impact
+  "what_changed": [
+    {
+      "area": string,
+      "plain_summary": string,
+      "files": string[] // Exact file paths from the PR changed files list
+    }
+  ], // 2-5 items
+  "risk_flags": [
+    {
+      "severity": "low" | "medium" | "high",
+      "title": string,
+      "explanation": string
+    }
+  ], // 0-4 items (empty [] if cleanly low-risk)
+  "verdict": string, // Short plain-English takeaway
+  "jargon_translator": [
+    { "term": string, "plain_english": string }
+  ]
+}`
+
+const GEMINI_ISSUE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    kind: { type: Type.STRING, enum: ['issue'] },
+    issue_number: { type: Type.INTEGER },
+    title: { type: Type.STRING },
+    resolution_status: {
+      type: Type.STRING,
+      enum: ['open_unresolved', 'workaround_found', 'resolved', 'needs_info', 'stalled']
+    },
+    core_problem: { type: Type.STRING },
+    workarounds_or_solutions: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          title: { type: Type.STRING },
+          plain_steps: { type: Type.STRING },
+          confirmed_working: { type: Type.BOOLEAN }
+        },
+        required: ['title', 'plain_steps', 'confirmed_working']
+      }
+    },
+    key_perspectives: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          viewpoint: { type: Type.STRING },
+          summary: { type: Type.STRING }
+        },
+        required: ['viewpoint', 'summary']
+      }
+    },
+    current_status_summary: { type: Type.STRING },
+    jargon_translator: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          term: { type: Type.STRING },
+          plain_english: { type: Type.STRING }
+        },
+        required: ['term', 'plain_english']
+      }
+    }
+  },
+  required: [
+    'kind',
+    'issue_number',
+    'title',
+    'resolution_status',
+    'core_problem',
+    'workarounds_or_solutions',
+    'key_perspectives',
+    'current_status_summary',
+    'jargon_translator'
+  ]
+}
+
+const ISSUE_JSON_SCHEMA_PROMPT = `You MUST respond ONLY with a single valid JSON object (no markdown fences, no commentary) matching this exact TypeScript shape:
+{
+  "kind": "issue",
+  "issue_number": number,
+  "title": string,
+  "resolution_status": "open_unresolved" | "workaround_found" | "resolved" | "needs_info" | "stalled",
+  "core_problem": string, // 2-3 sentences explaining the issue in plain English
+  "workarounds_or_solutions": [
+    {
+      "title": string,
+      "plain_steps": string,
+      "confirmed_working": boolean
+    }
+  ], // 0-4 items
+  "key_perspectives": [
+    {
+      "viewpoint": string,
+      "summary": string
+    }
+  ], // 1-4 items summarizing the debate/discussion
+  "current_status_summary": string,
+  "jargon_translator": [
+    { "term": string, "plain_english": string }
+  ]
+}`
+
+const GEMINI_FILE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    kind: { type: Type.STRING, enum: ['file'] },
+    file_name: { type: Type.STRING },
+    file_path: { type: Type.STRING },
+    one_liner: { type: Type.STRING },
+    everyday_analogy: {
+      type: Type.OBJECT,
+      properties: {
+        title: { type: Type.STRING },
+        explanation: { type: Type.STRING }
+      },
+      required: ['title', 'explanation']
+    },
+    how_it_fits_in_project: { type: Type.STRING },
+    key_parts: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          name: { type: Type.STRING },
+          plain_explanation: { type: Type.STRING }
+        },
+        required: ['name', 'plain_explanation']
+      }
+    },
+    connections: {
+      type: Type.OBJECT,
+      properties: {
+        relies_on: { type: Type.ARRAY, items: { type: Type.STRING } },
+        produces_or_serves: { type: Type.ARRAY, items: { type: Type.STRING } }
+      },
+      required: ['relies_on', 'produces_or_serves']
+    },
+    jargon_translator: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          term: { type: Type.STRING },
+          plain_english: { type: Type.STRING }
+        },
+        required: ['term', 'plain_english']
+      }
+    }
+  },
+  required: [
+    'kind',
+    'file_name',
+    'file_path',
+    'one_liner',
+    'everyday_analogy',
+    'how_it_fits_in_project',
+    'key_parts',
+    'connections',
+    'jargon_translator'
+  ]
+}
+
+const FILE_JSON_SCHEMA_PROMPT = `You MUST respond ONLY with a single valid JSON object (no markdown fences, no commentary) matching this exact TypeScript shape:
+{
+  "kind": "file",
+  "file_name": string,
+  "file_path": string,
+  "one_liner": string, // Max 20 words, zero jargon
+  "everyday_analogy": {
+    "title": string,
+    "explanation": string
+  },
+  "how_it_fits_in_project": string, // 2-3 sentences connecting this file to the wider repo
+  "key_parts": [
+    { "name": string, "plain_explanation": string }
+  ], // 3-6 items
+  "connections": {
+    "relies_on": string[],
+    "produces_or_serves": string[]
+  },
+  "jargon_translator": [
+    { "term": string, "plain_english": string }
+  ]
+}`
+
+function buildPullRequestPrompt(ctx: FetchedPullRequestContext): string {
+  const stateLabel = ctx.draft
+    ? 'Draft'
+    : ctx.merged
+      ? 'Merged'
+      : ctx.state === 'closed'
+        ? 'Closed'
+        : 'Open'
+
+  const fileList = Array.from(ctx.allChangedFilePaths)
+  const diffsText =
+    ctx.files.length === 0
+      ? '(No non-excluded code diffs available; rely on the PR metadata and file list.)'
+      : ctx.files
+          .map(
+            (f) =>
+              `--- FILE: ${f.filename} (${f.status}, +${f.additions}/-${f.deletions}) ---\n${f.patch || '(No text patch available)'}`
+          )
+          .join('\n\n')
+
+  return `You are RepoLens, an expert technical communicator who explains GitHub Pull Requests to non-technical readers in crisp, zero-jargon plain English.
+
+Analyze this Pull Request and return a JSON object strictly matching the requested schema.
+
+Repository: ${ctx.owner}/${ctx.repo}
+PR #${ctx.prNumber}: ${ctx.title}
+Status: ${stateLabel} (Author: @${ctx.author}, ${ctx.headRef} -> ${ctx.baseRef}, +${ctx.additions}/-${ctx.deletions} across ${ctx.changedFilesCount} files)
+Note: Set "kind" to "pull_request", "pr_number" to ${ctx.prNumber}, and "state_label" to "${stateLabel}".
+
+PR Description:
+${ctx.body || '(none)'}
+
+Changed Files List:
+${fileList.join('\n') || '(none)'}
+
+Code Diffs:
+${diffsText}
+
+Strict Rules:
+1. "one_liner": Max 22 words explaining what this PR accomplishes in plain English.
+2. "what_changed": 2 to 5 logical groups. For "files", ONLY list exact paths from Changed Files List above.
+3. "risk_flags": Highlight breaking changes, security/auth touchpoints, database migrations, or missing safeguards—or return [] if low-risk.
+4. "jargon_translator": 2 to 6 terms from this PR translated into plain English.`
+}
+
+function buildIssuePrompt(ctx: FetchedIssueContext): string {
+  return `You are RepoLens, an expert technical communicator who summarizes GitHub Issue threads for non-technical readers in crisp, plain English.
+
+Analyze this GitHub Issue thread and return a JSON object strictly matching the requested schema.
+
+Repository: ${ctx.owner}/${ctx.repo}
+Issue #${ctx.issueNumber}: ${ctx.title}
+GitHub State: ${ctx.state}${ctx.stateReason ? ` (${ctx.stateReason})` : ''}
+Labels: ${ctx.labels.join(', ') || '(none)'}
+Total Comments: ${ctx.commentCount}
+Note: Set "kind" to "issue" and "issue_number" to ${ctx.issueNumber}.
+
+Thread Content:
+${ctx.formattedThread}
+
+Strict Rules:
+1. "resolution_status": Pick the most accurate status based on the discussion ('resolved' if fixed/closed cleanly, 'workaround_found' if still open or users posted a working fix, 'needs_info' if waiting on details, 'stalled' if inactive/blocked, else 'open_unresolved').
+2. "workarounds_or_solutions": Up to 4 concrete workarounds or fixes mentioned in the thread (empty [] if none). Mark "confirmed_working": true only if replies confirmed it works.
+3. "key_perspectives": 1 to 4 concise summaries of the distinct viewpoints or findings in the thread.
+4. "jargon_translator": 2 to 6 terms from this issue translated into plain English.`
+}
+
+function buildFilePrompt(ctx: FetchedFileContext): string {
+  return `You are RepoLens, an expert technical communicator who explains individual code files to non-technical readers in warm, clear, zero-jargon English.
+
+Analyze this code file and return a JSON object strictly matching the requested schema.
+
+Repository: ${ctx.owner}/${ctx.repo}
+Branch / Ref: ${ctx.resolvedRef}
+File Name: ${ctx.fileName}
+File Path: ${ctx.filePath}
+Note: Set "kind" to "file", "file_name" to "${ctx.fileName}", and "file_path" to "${ctx.filePath}".
+
+Wider Project README Excerpt (for context on how this file fits in):
+${ctx.readmeExcerpt || '(README not available)'}
+
+File Contents:
+${ctx.content}
+
+Strict Rules:
+1. "one_liner": Max 20 words, ZERO technical jargon.
+2. "everyday_analogy": Vivid 2-3 sentence real-world analogy for what this file does.
+3. "how_it_fits_in_project": 2-3 plain-English sentences connecting this file's job to the rest of the project.
+4. "key_parts": 3 to 6 key functions, components, or sections in plain English.
+5. "connections": Plain-English descriptions of what this file relies on and what uses its output.
+6. "jargon_translator": 2 to 6 terms used in this file translated into plain English.`
+}
+
+export class AIProviderError extends Error {
   status?: number
   code?: string
 
@@ -597,9 +981,11 @@ async function callAnthropic(params: {
   }
 }
 
-async function generateAnalysisRaw(
+async function generateStructuredRaw(
   settings: AppSettings,
-  prompt: string
+  prompt: string,
+  geminiSchema: Schema,
+  systemSchemaPrompt: string
 ): Promise<string> {
   const provider = settings.aiProvider
   const primaryModel = resolveModel(settings)
@@ -619,7 +1005,7 @@ async function generateAnalysisRaw(
           config: {
             abortSignal: controller.signal,
             responseMimeType: 'application/json',
-            responseSchema: GEMINI_RESPONSE_SCHEMA
+            responseSchema: geminiSchema
           }
         })
         const text = response.text?.trim()
@@ -636,7 +1022,7 @@ async function generateAnalysisRaw(
       return callAnthropic({
         apiKey: settings.aiApiKey,
         model: activeModel,
-        system: STRICT_JSON_SCHEMA_PROMPT,
+        system: systemSchemaPrompt,
         messages: [{ role: 'user', content: prompt }],
         timeoutMs: ANALYSIS_TIMEOUT_MS
       })
@@ -651,7 +1037,7 @@ async function generateAnalysisRaw(
       provider,
       model: activeModel,
       messages: [
-        { role: 'system', content: STRICT_JSON_SCHEMA_PROMPT },
+        { role: 'system', content: systemSchemaPrompt },
         { role: 'user', content: prompt }
       ],
       jsonMode: true,
@@ -660,34 +1046,123 @@ async function generateAnalysisRaw(
   })
 }
 
+async function runStructuredAnalysis<T>(params: {
+  settings: AppSettings
+  prompt: string
+  geminiSchema: Schema
+  systemSchemaPrompt: string
+  parse: (raw: unknown) => { success: true; data: T } | { success: false; error: string }
+}): Promise<T> {
+  let lastError: unknown = null
+
+  // Try once, and retry once if JSON extraction / Zod validation fails
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const rawText = await generateStructuredRaw(
+      params.settings,
+      params.prompt,
+      params.geminiSchema,
+      params.systemSchemaPrompt
+    )
+
+    try {
+      const jsonText = extractJsonString(rawText)
+      const parsedJson: unknown = JSON.parse(jsonText)
+      const validated = params.parse(parsedJson)
+      if (validated.success) {
+        return validated.data
+      }
+      lastError = new Error(`Schema validation failed: ${validated.error}`)
+    } catch (err) {
+      lastError = err
+    }
+  }
+
+  throw new Error(formatAIErrorMessage(lastError, params.settings.aiProvider))
+}
+
 export async function analyzeRepoWithAI(
   settings: AppSettings,
   context: FetchedRepoContext
 ): Promise<RepoAnalysisResult> {
   const maxCodeChars = PROVIDER_CONFIGS[settings.aiProvider].maxCodeChars
   const prompt = buildAnalysisPrompt(context, maxCodeChars)
-  let lastError: unknown = null
 
-  // Try once, and retry once if JSON extraction / Zod validation fails
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const rawText = await generateAnalysisRaw(settings, prompt)
-
-    try {
-      const jsonText = extractJsonString(rawText)
-      const parsedJson: unknown = JSON.parse(jsonText)
-      const validated = RepoAnalysisResultSchema.safeParse(parsedJson)
-      if (validated.success) {
-        return groundSourceFiles(validated.data, context.allTreePaths)
-      }
-      lastError = new Error(
-        `Schema validation failed: ${validated.error.issues[0]?.message ?? 'Invalid output'}`
-      )
-    } catch (err) {
-      lastError = err
+  const parsed = await runStructuredAnalysis({
+    settings,
+    prompt,
+    geminiSchema: GEMINI_RESPONSE_SCHEMA,
+    systemSchemaPrompt: STRICT_JSON_SCHEMA_PROMPT,
+    parse: (raw) => {
+      const res = RepoAnalysisResultSchema.safeParse(raw)
+      return res.success
+        ? { success: true, data: res.data }
+        : { success: false, error: res.error.issues[0]?.message ?? 'Invalid output' }
     }
-  }
+  })
 
-  throw new Error(formatAIErrorMessage(lastError, settings.aiProvider))
+  return groundSourceFiles(parsed, context.allTreePaths)
+}
+
+export async function analyzePullRequestWithAI(
+  settings: AppSettings,
+  context: FetchedPullRequestContext
+): Promise<PullRequestAnalysisResult> {
+  const prompt = buildPullRequestPrompt(context)
+
+  const parsed = await runStructuredAnalysis({
+    settings,
+    prompt,
+    geminiSchema: GEMINI_PR_SCHEMA,
+    systemSchemaPrompt: PR_JSON_SCHEMA_PROMPT,
+    parse: (raw) => {
+      const res = PullRequestAnalysisResultSchema.safeParse(raw)
+      return res.success
+        ? { success: true, data: res.data }
+        : { success: false, error: res.error.issues[0]?.message ?? 'Invalid PR analysis output' }
+    }
+  })
+
+  return groundPullRequestFiles(parsed, context.allChangedFilePaths)
+}
+
+export async function analyzeIssueWithAI(
+  settings: AppSettings,
+  context: FetchedIssueContext
+): Promise<IssueAnalysisResult> {
+  const prompt = buildIssuePrompt(context)
+
+  return runStructuredAnalysis({
+    settings,
+    prompt,
+    geminiSchema: GEMINI_ISSUE_SCHEMA,
+    systemSchemaPrompt: ISSUE_JSON_SCHEMA_PROMPT,
+    parse: (raw) => {
+      const res = IssueAnalysisResultSchema.safeParse(raw)
+      return res.success
+        ? { success: true, data: res.data }
+        : { success: false, error: res.error.issues[0]?.message ?? 'Invalid issue output' }
+    }
+  })
+}
+
+export async function analyzeFileWithAI(
+  settings: AppSettings,
+  context: FetchedFileContext
+): Promise<FileAnalysisResult> {
+  const prompt = buildFilePrompt(context)
+
+  return runStructuredAnalysis({
+    settings,
+    prompt,
+    geminiSchema: GEMINI_FILE_SCHEMA,
+    systemSchemaPrompt: FILE_JSON_SCHEMA_PROMPT,
+    parse: (raw) => {
+      const res = FileAnalysisResultSchema.safeParse(raw)
+      return res.success
+        ? { success: true, data: res.data }
+        : { success: false, error: res.error.issues[0]?.message ?? 'Invalid file output' }
+    }
+  })
 }
 
 export function buildQaContents(history: RepoChatMessage[], question: string): Content[] {
@@ -730,22 +1205,24 @@ export async function askRepoQuestionWithAI(
   params: {
     owner: string
     repo: string
+    contextKey?: string
     question: string
     history: RepoChatMessage[]
   }
 ): Promise<string> {
-  const ctx = getRepoChatContext(params.owner, params.repo)
+  const ctx = getRepoChatContext(params.owner, params.repo, params.contextKey)
   if (!ctx) {
     throw new Error(
-      'Repository context is no longer loaded in memory. Please re-open or analyze the repository first.'
+      'Repository context is no longer loaded in memory. Please re-open or analyze this page first.'
     )
   }
 
-  const systemInstruction = `You are RepoLens, a friendly guide helping a non-technical reader understand a GitHub repository. Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded repository directory structure and analysis below; if something is not shown there, clearly say so without guessing.
+  const systemInstruction = `You are RepoLens, a friendly guide helping a non-technical reader understand a GitHub page (repository, pull request, issue, or code file). Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded context and analysis below; if something is not shown there, clearly say so without guessing.
 
 Loaded Repository: ${params.owner}/${params.repo}
+Context Key: ${params.contextKey ?? `repo:${params.owner}/${params.repo}`}
 
-Directory Structure:
+Context Details / Structure:
 ${ctx.treeSummary}
 
 Plain-English Analysis JSON:

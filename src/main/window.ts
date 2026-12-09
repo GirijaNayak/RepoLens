@@ -1,7 +1,7 @@
 import { BrowserWindow, screen } from 'electron'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
-import type { ParsedRepoRef, PillPosition, WindowStatePayload } from '../shared/types'
+import type { GitHubPageContext, PillPosition, WindowStatePayload } from '../shared/types'
 import type { BrowserWatcherEvent } from './browserWatcher'
 import {
   getIsPinned,
@@ -30,7 +30,7 @@ let savedPanelBounds: PillPosition | null = null
 let isPinned = true
 let isOnGitHubRepo = false
 let isAnalysisInProgress = false
-let activeDetectedRepo: ParsedRepoRef | null = null
+let activeDetectedContext: GitHubPageContext | null = null
 let hideTimer: NodeJS.Timeout | null = null
 let currentPillPos: PillPosition = { x: 0, y: 0 }
 
@@ -131,7 +131,7 @@ export function getWindowStatePayload(): WindowStatePayload {
   return {
     isExpanded,
     isPinned,
-    activeRepo: activeDetectedRepo
+    activeContext: activeDetectedContext
   }
 }
 
@@ -145,7 +145,7 @@ function broadcastWindowState(): WindowStatePayload {
 
 function broadcastActiveRepo(): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('active-repo-changed', activeDetectedRepo)
+    mainWindow.webContents.send('active-repo-changed', activeDetectedContext)
   }
 }
 
@@ -238,11 +238,7 @@ export function handleBrowserWatcherEvent(event: BrowserWatcherEvent): void {
   if (event.type === 'github_repo') {
     clearHideTimer()
     isOnGitHubRepo = true
-    activeDetectedRepo = {
-      owner: event.owner,
-      repo: event.repo,
-      normalizedUrl: event.url
-    }
+    activeDetectedContext = event.context
     broadcastActiveRepo()
     broadcastWindowState()
 

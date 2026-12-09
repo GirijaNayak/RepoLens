@@ -10,20 +10,26 @@ import {
   executeWithBackoff,
   extractJsonString,
   formatAIErrorMessage,
+  groundPullRequestFiles,
   groundSourceFiles
 } from '../src/main/ai'
 import {
   determineAnalysisMode,
+  isBinaryFileExtension,
   isExcludedPath,
+  isExcludedPrFile,
   parseGitHubUrl,
   selectCandidatePaths
 } from '../src/main/github'
 import {
   AppSettingsSchema,
   DEFAULT_GEMINI_MODEL,
+  createRepoContext,
   detectProviderFromApiKey,
+  extractGitHubContextFromUrl,
   extractGitHubRepoFromBrowserUrl,
   parseGitHubRepoFromWindowTitle,
+  type PullRequestAnalysisResult,
   type RepoAnalysisResult
 } from '../src/shared/types'
 
@@ -438,13 +444,15 @@ describe('BrowserWatcher tab-return emission', () => {
       title: 'facebook/react - Google Chrome'
     })
 
+    const expectedContext = createRepoContext('facebook', 'react')
     expect(events).toEqual([
       {
         type: 'github_repo',
         url: 'https://github.com/facebook/react',
         owner: 'facebook',
         repo: 'react',
-        browser: 'chrome'
+        browser: 'chrome',
+        context: expectedContext
       },
       { type: 'non_github' },
       {
@@ -452,8 +460,133 @@ describe('BrowserWatcher tab-return emission', () => {
         url: 'https://github.com/facebook/react',
         owner: 'facebook',
         repo: 'react',
-        browser: 'chrome'
+        browser: 'chrome',
+        context: expectedContext
       }
     ])
+  })
+
+  it('emits fresh events when navigating from repo root to PR, issue, and file inside the same repo', () => {
+    const watcher = new BrowserWatcher()
+    const events: BrowserWatcherEvent[] = []
+    watcher.on('change', (evt: BrowserWatcherEvent) => {
+      events.push(evt)
+    })
+
+    const feed = (url: string) => {
+      ;(watcher as unknown as { handleRawLine: (line: string) => void }).handleRawLine(
+        JSON.stringify({
+          type: 'github_repo',
+          url,
+          browser: 'chrome'
+        })
+      )
+    }
+
+    feed('https://github.com/fastapi/fastapi')
+    feed('https://github.com/fastapi/fastapi/pull/42')
+    feed('https://github.com/fastapi/fastapi/issues/101')
+    feed('https://github.com/fastapi/fastapi/blob/master/fastapi/applications.py')
+
+    expect(events).toHaveLength(4)
+    expect(events.map((e) => (e.type === 'github_repo' ? e.context.contextKey : e.type))).toEqual([
+      'repo:fastapi/fastapi',
+      'pr:fastapi/fastapi#42',
+      'issue:fastapi/fastapi#101',
+      'file:fastapi/fastapi@master:fastapi/applications.py'
+    ])
+  })
+})
+
+describe('extractGitHubContextFromUrl', () => {
+  it('classifies repo root, pull requests, issues, and blob files accurately', () => {
+    const pr = extractGitHubContextFromUrl('https://github.com/facebook/react/pull/28123')
+    expect(pr).toMatchObject({
+      kind: 'pull_request',
+      owner: 'facebook',
+      repo: 'react',
+      prNumber: 28123,
+      contextKey: 'pr:facebook/react#28123'
+    })
+
+    const prFiles = extractGitHubContextFromUrl('https://github.com/facebook/react/pull/28123/files')
+    expect(prFiles).toMatchObject({
+      kind: 'pull_request',
+      prNumber: 28123,
+      contextKey: 'pr:facebook/react#28123'
+    })
+
+    const issue = extractGitHubContextFromUrl('https://github.com/vercel/next.js/issues/999')
+    expect(issue).toMatchObject({
+      kind: 'issue',
+      owner: 'vercel',
+      repo: 'next.js',
+      issueNumber: 999,
+      contextKey: 'issue:vercel/next.js#999'
+    })
+
+    // Non-numeric /issues and /issues/new must fall back to repo kind
+    expect(extractGitHubContextFromUrl('https://github.com/vercel/next.js/issues')?.kind).toBe(
+      'repo'
+    )
+    expect(
+      extractGitHubContextFromUrl('https://github.com/vercel/next.js/issues/new')?.kind
+    ).toBe('repo')
+
+    const file = extractGitHubContextFromUrl(
+      'https://github.com/fastapi/fastapi/blob/master/fastapi/applications.py'
+    )
+    expect(file).toMatchObject({
+      kind: 'file',
+      owner: 'fastapi',
+      repo: 'fastapi',
+      ref: 'master',
+      filePath: 'fastapi/applications.py',
+      contextKey: 'file:fastapi/fastapi@master:fastapi/applications.py'
+    })
+
+    const treeDir = extractGitHubContextFromUrl('https://github.com/fastapi/fastapi/tree/master/docs')
+    expect(treeDir).toMatchObject({
+      kind: 'repo',
+      owner: 'fastapi',
+      repo: 'fastapi',
+      contextKey: 'repo:fastapi/fastapi'
+    })
+  })
+})
+
+describe('PR & file filters and PR grounding', () => {
+  it('excludes lockfiles, minified assets, and binary extensions cleanly', () => {
+    expect(isExcludedPrFile('package-lock.json')).toBe(true)
+    expect(isExcludedPrFile('web/dist/bundle.min.js')).toBe(true)
+    expect(isExcludedPrFile('src/main/index.ts')).toBe(false)
+
+    expect(isBinaryFileExtension('assets/logo.png')).toBe(true)
+    expect(isBinaryFileExtension('docs/guide.pdf')).toBe(true)
+    expect(isBinaryFileExtension('src/App.tsx')).toBe(false)
+  })
+
+  it('strips hallucinated file paths from PR what_changed entries', () => {
+    const samplePr: PullRequestAnalysisResult = {
+      kind: 'pull_request',
+      pr_number: 42,
+      title: 'Fix auth timeout',
+      state_label: 'Open',
+      one_liner: 'Fixes premature login expiration on slow networks.',
+      why_it_matters: 'Users will stay signed in reliably.',
+      what_changed: [
+        {
+          area: 'Session handling',
+          plain_summary: 'Increased refresh grace window.',
+          files: ['src/auth/session.ts', 'src/does/not/exist.ts']
+        }
+      ],
+      risk_flags: [],
+      verdict: 'Low-risk stability improvement.',
+      jargon_translator: []
+    }
+
+    const grounded = groundPullRequestFiles(samplePr, new Set(['src/auth/session.ts']))
+    expect(grounded.what_changed[0].files).toEqual(['src/auth/session.ts'])
   })
 })

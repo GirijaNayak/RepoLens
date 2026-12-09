@@ -35,7 +35,7 @@ const EXCLUDED_EXACT_FILES = new Set([
   '.ds_store'
 ])
 
-const EXCLUDED_EXTENSIONS = new Set([
+const BINARY_FILE_EXTENSIONS = new Set([
   '.png',
   '.jpg',
   '.jpeg',
@@ -55,9 +55,44 @@ const EXCLUDED_EXTENSIONS = new Set([
   '.exe',
   '.dll',
   '.so',
-  '.pyc',
+  '.pyc'
+])
+
+const EXCLUDED_EXTENSIONS = new Set([
+  ...BINARY_FILE_EXTENSIONS,
   '.map'
 ])
+
+export function isBinaryFileExtension(filePath: string): boolean {
+  const clean = filePath.split('?')[0].split('#')[0].toLowerCase()
+  const dotIdx = clean.lastIndexOf('.')
+  if (dotIdx === -1) return false
+  return BINARY_FILE_EXTENSIONS.has(clean.slice(dotIdx))
+}
+
+export function isExcludedPrFile(filename: string): boolean {
+  const normalized = filename.replace(/\\/g, '/')
+  const parts = normalized.split('/')
+  const dirs = parts.slice(0, -1)
+  const fileName = (parts[parts.length - 1] ?? '').toLowerCase()
+
+  for (const dir of dirs) {
+    const lowerDir = dir.toLowerCase()
+    if (lowerDir === 'vendor' || lowerDir === 'node_modules' || lowerDir === 'dist' || lowerDir === 'build') {
+      return true
+    }
+  }
+
+  if (EXCLUDED_EXACT_FILES.has(fileName)) {
+    return true
+  }
+
+  if (fileName.includes('.min.')) {
+    return true
+  }
+
+  return isBinaryFileExtension(fileName)
+}
 
 const TIER1_FILENAMES = new Set([
   'readme.md',
@@ -277,7 +312,11 @@ async function fetchRawFile(
     .split('/')
     .map((seg) => encodeURIComponent(seg))
     .join('/')
-  const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(commitSha)}/${encodedPath}`
+  const encodedRef = commitSha
+    .split('/')
+    .map((seg) => encodeURIComponent(seg))
+    .join('/')
+  const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodedRef}/${encodedPath}`
 
   const headers: Record<string, string> = {
     'User-Agent': 'RepoLens/1.0'
@@ -575,6 +614,492 @@ export async function fetchRepoFiles(
       allTreePaths,
       totalNonExcludedFiles: nonExcluded.length,
       treeTruncated
+    }
+  }
+}
+
+export interface PullRequestChangedFile {
+  filename: string
+  status: string
+  additions: number
+  deletions: number
+  patch: string
+}
+
+export interface FetchedPullRequestContext {
+  owner: string
+  repo: string
+  prNumber: number
+  title: string
+  body: string
+  state: 'open' | 'closed'
+  merged: boolean
+  draft: boolean
+  author: string
+  additions: number
+  deletions: number
+  changedFilesCount: number
+  baseRef: string
+  headRef: string
+  updatedAt: string
+  htmlUrl: string
+  files: PullRequestChangedFile[]
+  allChangedFilePaths: Set<string>
+  isLargePr: boolean
+}
+
+export interface FetchedIssueContext {
+  owner: string
+  repo: string
+  issueNumber: number
+  title: string
+  body: string
+  state: 'open' | 'closed'
+  stateReason: string | null
+  labels: string[]
+  author: string
+  commentCount: number
+  createdAt: string
+  updatedAt: string
+  htmlUrl: string
+  formattedThread: string
+}
+
+export interface FetchedFileContext {
+  owner: string
+  repo: string
+  resolvedRef: string
+  filePath: string
+  fileName: string
+  pageUrl: string
+  content: string
+  readmeExcerpt: string
+  truncated: boolean
+}
+
+function mapGitHubHttpError(res: Response, contextLabel: string): AnalyzeRepoError {
+  const rateLimitErr = parseRateLimitError(res)
+  if (rateLimitErr) {
+    return rateLimitErr
+  }
+
+  if (res.status === 404 || res.status === 403) {
+    return {
+      ok: false,
+      code: 'NOT_FOUND',
+      message:
+        'Private repositories cannot be accessed. RepoLens can only summarize public GitHub repositories.'
+    }
+  }
+
+  return {
+    ok: false,
+    code: 'NETWORK_ERROR',
+    message: `GitHub returned HTTP ${res.status} while loading ${contextLabel}.`
+  }
+}
+
+export async function fetchPullRequestContext(
+  owner: string,
+  repo: string,
+  prNumber: number,
+  maxChars = MAX_TOTAL_CHARS,
+  githubToken?: string
+): Promise<{ ok: true; context: FetchedPullRequestContext } | { ok: false; error: AnalyzeRepoError }> {
+  const headers = buildGitHubHeaders(githubToken)
+  const baseUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}`
+
+  let prRes: Response
+  try {
+    prRes = await fetch(baseUrl, { headers })
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'NETWORK_ERROR',
+        message: `Unable to reach GitHub (${err instanceof Error ? err.message : 'network error'}).`
+      }
+    }
+  }
+
+  if (!prRes.ok) {
+    return { ok: false, error: mapGitHubHttpError(prRes, `PR #${prNumber}`) }
+  }
+
+  const prJson = (await prRes.json()) as {
+    title?: string
+    body?: string | null
+    state?: string
+    merged?: boolean
+    draft?: boolean
+    user?: { login?: string } | null
+    additions?: number
+    deletions?: number
+    changed_files?: number
+    base?: { ref?: string } | null
+    head?: { ref?: string } | null
+    updated_at?: string
+    html_url?: string
+  }
+
+  let filesRes: Response
+  try {
+    filesRes = await fetch(`${baseUrl}/files?per_page=30`, { headers })
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'NETWORK_ERROR',
+        message: `Unable to load PR changed files (${err instanceof Error ? err.message : 'network error'}).`
+      }
+    }
+  }
+
+  if (!filesRes.ok) {
+    return { ok: false, error: mapGitHubHttpError(filesRes, `PR #${prNumber} files`) }
+  }
+
+  const filesJson = (await filesRes.json()) as Array<{
+    filename?: string
+    status?: string
+    additions?: number
+    deletions?: number
+    patch?: string
+  }>
+
+  const MAX_SINGLE_PATCH_CHARS = 6_000
+  const changedFilesCount = prJson.changed_files ?? filesJson.length
+  let isLargePr = changedFilesCount > 30
+  let totalDiffChars = 0
+  const files: PullRequestChangedFile[] = []
+  const allChangedFilePaths = new Set<string>()
+
+  for (const item of filesJson) {
+    const filename = item.filename?.trim()
+    if (!filename) continue
+    allChangedFilePaths.add(filename)
+
+    if (isExcludedPrFile(filename)) {
+      continue
+    }
+
+    let patch = item.patch ?? ''
+    if (patch.length > MAX_SINGLE_PATCH_CHARS) {
+      patch = `${patch.slice(0, MAX_SINGLE_PATCH_CHARS)}\n... [TRUNCATED]`
+      isLargePr = true
+    }
+
+    const remaining = maxChars - totalDiffChars
+    if (remaining <= 200) {
+      isLargePr = true
+      if (patch.length > 0) {
+        patch = '[PATCH OMITTED DUE TO SIZE BUDGET]'
+      }
+    } else if (patch.length > remaining) {
+      patch = `${patch.slice(0, Math.max(0, remaining - 20))}\n... [TRUNCATED]`
+      isLargePr = true
+    }
+
+    totalDiffChars += patch.length
+    files.push({
+      filename,
+      status: item.status ?? 'modified',
+      additions: item.additions ?? 0,
+      deletions: item.deletions ?? 0,
+      patch
+    })
+  }
+
+  return {
+    ok: true,
+    context: {
+      owner,
+      repo,
+      prNumber,
+      title: prJson.title?.trim() || `Pull Request #${prNumber}`,
+      body: (prJson.body ?? '').trim().slice(0, 8_000),
+      state: prJson.state === 'closed' ? 'closed' : 'open',
+      merged: Boolean(prJson.merged),
+      draft: Boolean(prJson.draft),
+      author: prJson.user?.login ?? 'unknown',
+      additions: prJson.additions ?? 0,
+      deletions: prJson.deletions ?? 0,
+      changedFilesCount,
+      baseRef: prJson.base?.ref ?? 'main',
+      headRef: prJson.head?.ref ?? 'head',
+      updatedAt: prJson.updated_at || new Date().toISOString(),
+      htmlUrl: prJson.html_url || `https://github.com/${owner}/${repo}/pull/${prNumber}`,
+      files,
+      allChangedFilePaths,
+      isLargePr
+    }
+  }
+}
+
+export async function fetchIssueContext(
+  owner: string,
+  repo: string,
+  issueNumber: number,
+  maxChars = MAX_TOTAL_CHARS,
+  githubToken?: string
+): Promise<{ ok: true; context: FetchedIssueContext } | { ok: false; error: AnalyzeRepoError }> {
+  const headers = buildGitHubHeaders(githubToken)
+  const baseUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`
+
+  let issueRes: Response
+  try {
+    issueRes = await fetch(baseUrl, { headers })
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'NETWORK_ERROR',
+        message: `Unable to reach GitHub (${err instanceof Error ? err.message : 'network error'}).`
+      }
+    }
+  }
+
+  if (!issueRes.ok) {
+    return { ok: false, error: mapGitHubHttpError(issueRes, `Issue #${issueNumber}`) }
+  }
+
+  const issueJson = (await issueRes.json()) as {
+    title?: string
+    body?: string | null
+    state?: string
+    state_reason?: string | null
+    labels?: Array<{ name?: string }>
+    user?: { login?: string } | null
+    comments?: number
+    created_at?: string
+    updated_at?: string
+    html_url?: string
+  }
+
+  const commentCount = issueJson.comments ?? 0
+  let rawComments: Array<{
+    user?: { login?: string } | null
+    created_at?: string
+    body?: string | null
+  }> = []
+
+  if (commentCount > 0) {
+    let commentsRes: Response
+    try {
+      commentsRes = await fetch(`${baseUrl}/comments?per_page=50`, { headers })
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          code: 'NETWORK_ERROR',
+          message: `Unable to load Issue #${issueNumber} comments (${err instanceof Error ? err.message : 'network error'}).`
+        }
+      }
+    }
+
+    if (!commentsRes.ok) {
+      return { ok: false, error: mapGitHubHttpError(commentsRes, `Issue #${issueNumber} comments`) }
+    }
+
+    rawComments = (await commentsRes.json()) as typeof rawComments
+  }
+
+  const MAX_SINGLE_COMMENT_CHARS = 3_000
+  const author = issueJson.user?.login ?? 'unknown'
+  const createdAt = issueJson.created_at ?? ''
+  const rawBody = (issueJson.body ?? '').trim() || '(No description provided)'
+  const truncatedBody =
+    rawBody.length > 8_000 ? `${rawBody.slice(0, 8_000)}\n... [TRUNCATED]` : rawBody
+  const bodySection = `ISSUE BODY by @${author} (${createdAt}):\n${truncatedBody}`
+
+  const formattedComments = rawComments.map((comment, idx) => {
+    const commentAuthor = comment.user?.login ?? 'unknown'
+    const ts = comment.created_at ?? ''
+    const text = (comment.body ?? '').trim() || '(empty comment)'
+    const capped =
+      text.length > MAX_SINGLE_COMMENT_CHARS
+        ? `${text.slice(0, MAX_SINGLE_COMMENT_CHARS)}\n... [TRUNCATED]`
+        : text
+    return `Comment #${idx + 1} by @${commentAuthor} (${ts}):\n${capped}`
+  })
+
+  let formattedThread = bodySection
+  if (formattedComments.length > 0) {
+    const fullAttempt = `${bodySection}\n\n---\n\n${formattedComments.join('\n\n')}`
+    if (fullAttempt.length <= maxChars) {
+      formattedThread = fullAttempt
+    } else {
+      // Keep issue body + earliest 5 comments + as many most-recent comments as fit in budget
+      const earliest = formattedComments.slice(0, 5)
+      const rest = formattedComments.slice(5)
+      const recentKept: string[] = []
+      let usedChars = bodySection.length + earliest.join('\n\n').length + 120
+
+      for (let i = rest.length - 1; i >= 0; i--) {
+        const entry = rest[i]
+        if (usedChars + entry.length + 2 > maxChars) {
+          break
+        }
+        recentKept.unshift(entry)
+        usedChars += entry.length + 2
+      }
+
+      const omittedCount = rest.length - recentKept.length
+      const parts = [bodySection, ...earliest]
+      if (omittedCount > 0) {
+        parts.push(`... [${omittedCount} middle comment(s) omitted for length] ...`)
+      }
+      parts.push(...recentKept)
+      formattedThread = parts.join('\n\n').slice(0, maxChars)
+    }
+  }
+
+  return {
+    ok: true,
+    context: {
+      owner,
+      repo,
+      issueNumber,
+      title: issueJson.title?.trim() || `Issue #${issueNumber}`,
+      body: truncatedBody,
+      state: issueJson.state === 'closed' ? 'closed' : 'open',
+      stateReason: issueJson.state_reason ?? null,
+      labels: (issueJson.labels ?? []).map((l) => l.name ?? '').filter(Boolean),
+      author,
+      commentCount,
+      createdAt,
+      updatedAt: issueJson.updated_at || createdAt || new Date().toISOString(),
+      htmlUrl: issueJson.html_url || `https://github.com/${owner}/${repo}/issues/${issueNumber}`,
+      formattedThread
+    }
+  }
+}
+
+export async function fetchFileContext(
+  owner: string,
+  repo: string,
+  rawBlobSegments: string[],
+  maxChars = MAX_TOTAL_CHARS,
+  githubToken?: string
+): Promise<{ ok: true; context: FetchedFileContext } | { ok: false; error: AnalyzeRepoError }> {
+  if (rawBlobSegments.length < 2) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'INVALID_URL',
+        message: 'Could not determine the file path from this GitHub URL.'
+      }
+    }
+  }
+
+  const candidateFileName = rawBlobSegments[rawBlobSegments.length - 1] ?? ''
+  if (isBinaryFileExtension(candidateFileName)) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'BINARY_FILE',
+        message:
+          "Binary or media files cannot be explained as code. Click 'Summarize Whole Repo' to understand the project instead."
+      }
+    }
+  }
+
+  const maxSplitsToTry = Math.min(4, rawBlobSegments.length - 1)
+  let resolvedRef = rawBlobSegments[0]
+  let resolvedPath = rawBlobSegments.slice(1).join('/')
+  let fileContent: string | null = null
+  let lastStatus = 404
+
+  for (let splitIdx = 1; splitIdx <= maxSplitsToTry; splitIdx++) {
+    const candidateRef = rawBlobSegments.slice(0, splitIdx).join('/')
+    const candidatePath = rawBlobSegments.slice(splitIdx).join('/')
+    const encodedRef = candidateRef.split('/').map(encodeURIComponent).join('/')
+    const encodedPath = candidatePath.split('/').map(encodeURIComponent).join('/')
+    const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodedRef}/${encodedPath}`
+
+    try {
+      const headers: Record<string, string> = { 'User-Agent': 'RepoLens/1.0' }
+      if (githubToken?.trim()) {
+        headers.Authorization = `Bearer ${githubToken.trim()}`
+      }
+      const res = await fetch(rawUrl, { headers })
+      lastStatus = res.status
+      if (res.ok) {
+        fileContent = await res.text()
+        resolvedRef = candidateRef
+        resolvedPath = candidatePath
+        break
+      }
+      if (res.status !== 404) {
+        break
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          code: 'NETWORK_ERROR',
+          message: `Could not fetch file contents (${err instanceof Error ? err.message : 'network error'}).`
+        }
+      }
+    }
+  }
+
+  if (fileContent === null) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'NOT_FOUND',
+        message:
+          lastStatus === 404 || lastStatus === 403
+            ? 'Private repositories cannot be accessed. RepoLens can only summarize public GitHub repositories.'
+            : `GitHub returned HTTP ${lastStatus} while loading this file.`
+      }
+    }
+  }
+
+  // Best-effort zero-quota README fetch to understand wider repo context
+  let readmeExcerpt = ''
+  try {
+    const readme = await fetchRawFile(owner, repo, resolvedRef, 'README.md', githubToken)
+    if (readme?.content) {
+      readmeExcerpt = readme.content.slice(0, 3_500)
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const contentBudget = Math.max(1_000, maxChars - 4_000)
+  let truncated = false
+  if (fileContent.length > contentBudget) {
+    fileContent = `${fileContent.slice(0, contentBudget)}\n... [TRUNCATED]`
+    truncated = true
+  }
+
+  const pathParts = resolvedPath.split('/')
+  const fileName = pathParts[pathParts.length - 1] || resolvedPath
+  const encodedPageRef = resolvedRef.split('/').map(encodeURIComponent).join('/')
+  const encodedPagePath = resolvedPath.split('/').map(encodeURIComponent).join('/')
+
+  return {
+    ok: true,
+    context: {
+      owner,
+      repo,
+      resolvedRef,
+      filePath: resolvedPath,
+      fileName,
+      pageUrl: `https://github.com/${owner}/${repo}/blob/${encodedPageRef}/${encodedPagePath}`,
+      content: fileContent,
+      readmeExcerpt,
+      truncated
     }
   }
 }

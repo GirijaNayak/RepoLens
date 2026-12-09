@@ -47,6 +47,165 @@ export const RepoAnalysisResultSchema = z.object({
 
 export type RepoAnalysisResult = z.infer<typeof RepoAnalysisResultSchema>
 
+export const PullRequestAnalysisResultSchema = z.object({
+  kind: z.literal('pull_request').optional().default('pull_request'),
+  pr_number: z.number().int().positive(),
+  title: z.string().min(1),
+  state_label: z.enum(['Open', 'Merged', 'Closed', 'Draft']),
+  one_liner: z.string().min(1),
+  why_it_matters: z.string().min(1),
+  what_changed: z
+    .array(
+      z.object({
+        area: z.string().min(1),
+        plain_summary: z.string().min(1),
+        files: z.array(z.string()).default([])
+      })
+    )
+    .min(1)
+    .max(6),
+  risk_flags: z
+    .array(
+      z.object({
+        severity: z.enum(['low', 'medium', 'high']),
+        title: z.string().min(1),
+        explanation: z.string().min(1)
+      })
+    )
+    .max(5)
+    .default([]),
+  verdict: z.string().min(1),
+  jargon_translator: z
+    .array(
+      z.object({
+        term: z.string().min(1),
+        plain_english: z.string().min(1)
+      })
+    )
+    .max(10)
+    .default([])
+})
+
+export type PullRequestAnalysisResult = z.infer<typeof PullRequestAnalysisResultSchema>
+
+export const IssueAnalysisResultSchema = z.object({
+  kind: z.literal('issue').optional().default('issue'),
+  issue_number: z.number().int().positive(),
+  title: z.string().min(1),
+  resolution_status: z.enum([
+    'open_unresolved',
+    'workaround_found',
+    'resolved',
+    'needs_info',
+    'stalled'
+  ]),
+  core_problem: z.string().min(1),
+  workarounds_or_solutions: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        plain_steps: z.string().min(1),
+        confirmed_working: z.boolean()
+      })
+    )
+    .max(5)
+    .default([]),
+  key_perspectives: z
+    .array(
+      z.object({
+        viewpoint: z.string().min(1),
+        summary: z.string().min(1)
+      })
+    )
+    .min(1)
+    .max(5),
+  current_status_summary: z.string().min(1),
+  jargon_translator: z
+    .array(
+      z.object({
+        term: z.string().min(1),
+        plain_english: z.string().min(1)
+      })
+    )
+    .max(10)
+    .default([])
+})
+
+export type IssueAnalysisResult = z.infer<typeof IssueAnalysisResultSchema>
+
+export const FileAnalysisResultSchema = z.object({
+  kind: z.literal('file').optional().default('file'),
+  file_name: z.string().min(1),
+  file_path: z.string().min(1),
+  one_liner: z.string().min(1),
+  everyday_analogy: z.object({
+    title: z.string().min(1),
+    explanation: z.string().min(1)
+  }),
+  how_it_fits_in_project: z.string().min(1),
+  key_parts: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        plain_explanation: z.string().min(1)
+      })
+    )
+    .min(1)
+    .max(8),
+  connections: z.object({
+    relies_on: z.array(z.string()).default([]),
+    produces_or_serves: z.array(z.string()).default([])
+  }),
+  jargon_translator: z
+    .array(
+      z.object({
+        term: z.string().min(1),
+        plain_english: z.string().min(1)
+      })
+    )
+    .max(10)
+    .default([])
+})
+
+export type FileAnalysisResult = z.infer<typeof FileAnalysisResultSchema>
+
+export type GitHubContextKind = 'repo' | 'pull_request' | 'issue' | 'file'
+
+export interface GitHubPageContext {
+  kind: GitHubContextKind
+  owner: string
+  repo: string
+  normalizedRepoUrl: string
+  pageUrl: string
+  contextKey: string
+  prNumber?: number
+  issueNumber?: number
+  ref?: string
+  filePath?: string
+  rawBlobSegments?: string[]
+}
+
+export const GitHubPageContextSchema = z.object({
+  kind: z.enum(['repo', 'pull_request', 'issue', 'file']),
+  owner: z.string().trim().min(1),
+  repo: z.string().trim().min(1),
+  normalizedRepoUrl: z.string().trim().min(1),
+  pageUrl: z.string().trim().min(1),
+  contextKey: z.string().trim().min(1),
+  prNumber: z.number().int().positive().optional(),
+  issueNumber: z.number().int().positive().optional(),
+  ref: z.string().optional(),
+  filePath: z.string().optional(),
+  rawBlobSegments: z.array(z.string()).optional()
+})
+
+export const AnalyzeContextRequestSchema = z.object({
+  context: GitHubPageContextSchema,
+  forceRefresh: z.boolean().optional().default(false)
+})
+
+export type AnalyzeContextRequest = z.input<typeof AnalyzeContextRequestSchema>
+
 export const AnalyzeRepoRequestSchema = z.object({
   url: z.string().trim().min(1),
   forceRefresh: z.boolean().optional().default(false)
@@ -181,6 +340,7 @@ export type RepoChatMessage = z.infer<typeof RepoChatMessageSchema>
 export const AskRepoQuestionRequestSchema = z.object({
   owner: z.string().trim().min(1),
   repo: z.string().trim().min(1),
+  contextKey: z.string().trim().optional(),
   question: z.string().trim().min(1).max(1000),
   history: z.array(RepoChatMessageSchema).max(20).optional().default([])
 })
@@ -193,9 +353,11 @@ export type AskRepoQuestionResponse =
 
 export interface HistoryItem {
   cacheKey: string
+  kind: GitHubContextKind
+  label: string
   owner: string
   repo: string
-  commitSha: string
+  commitSha?: string
   oneLiner: string
   analyzedAt: number
 }
@@ -269,7 +431,27 @@ function buildValidatedRepoRef(rawOwner: string, rawRepo: string): ParsedRepoRef
   }
 }
 
-export function extractGitHubRepoFromBrowserUrl(rawUrl: string): ParsedRepoRef | null {
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    return segment
+  }
+}
+
+export function createRepoContext(owner: string, repo: string): GitHubPageContext {
+  const normalizedRepoUrl = `https://github.com/${owner}/${repo}`
+  return {
+    kind: 'repo',
+    owner,
+    repo,
+    normalizedRepoUrl,
+    pageUrl: normalizedRepoUrl,
+    contextKey: `repo:${owner.toLowerCase()}/${repo.toLowerCase()}`
+  }
+}
+
+export function extractGitHubContextFromUrl(rawUrl: string): GitHubPageContext | null {
   const trimmed = rawUrl.trim()
   if (!trimmed || /\s/.test(trimmed)) {
     return null
@@ -307,7 +489,79 @@ export function extractGitHubRepoFromBrowserUrl(rawUrl: string): ParsedRepoRef |
     return null
   }
 
-  return buildValidatedRepoRef(segments[0], segments[1])
+  const baseRef = buildValidatedRepoRef(segments[0], segments[1])
+  if (!baseRef) {
+    return null
+  }
+
+  const { owner, repo, normalizedUrl } = baseRef
+  const rest = segments.slice(2)
+  const lowerOwner = owner.toLowerCase()
+  const lowerRepo = repo.toLowerCase()
+
+  // Pull Request: /owner/repo/pull/{numericId}(/...)
+  if (rest[0]?.toLowerCase() === 'pull' && rest[1] && /^\d+$/.test(rest[1])) {
+    const prNumber = Number(rest[1])
+    if (Number.isSafeInteger(prNumber) && prNumber > 0) {
+      return {
+        kind: 'pull_request',
+        owner,
+        repo,
+        normalizedRepoUrl: normalizedUrl,
+        pageUrl: `${normalizedUrl}/pull/${prNumber}`,
+        contextKey: `pr:${lowerOwner}/${lowerRepo}#${prNumber}`,
+        prNumber
+      }
+    }
+  }
+
+  // Issue: /owner/repo/issues/{numericId} (strictly digits)
+  if (rest[0]?.toLowerCase() === 'issues' && rest[1] && /^\d+$/.test(rest[1])) {
+    const issueNumber = Number(rest[1])
+    if (Number.isSafeInteger(issueNumber) && issueNumber > 0) {
+      return {
+        kind: 'issue',
+        owner,
+        repo,
+        normalizedRepoUrl: normalizedUrl,
+        pageUrl: `${normalizedUrl}/issues/${issueNumber}`,
+        contextKey: `issue:${lowerOwner}/${lowerRepo}#${issueNumber}`,
+        issueNumber
+      }
+    }
+  }
+
+  // Single File: /owner/repo/blob/{ref}/{path...} (at least 2 segments after blob)
+  if (rest[0]?.toLowerCase() === 'blob' && rest.length >= 3) {
+    const rawBlobSegments = rest.slice(1).map(safeDecodeSegment)
+    const ref = rawBlobSegments[0]
+    const filePath = rawBlobSegments.slice(1).join('/')
+    if (ref && filePath) {
+      return {
+        kind: 'file',
+        owner,
+        repo,
+        normalizedRepoUrl: normalizedUrl,
+        pageUrl: `${normalizedUrl}/blob/${rawBlobSegments.map(encodeURIComponent).join('/')}`,
+        contextKey: `file:${lowerOwner}/${lowerRepo}@${ref}:${filePath}`,
+        ref,
+        filePath,
+        rawBlobSegments
+      }
+    }
+  }
+
+  return createRepoContext(owner, repo)
+}
+
+export function extractGitHubRepoFromBrowserUrl(rawUrl: string): ParsedRepoRef | null {
+  const ctx = extractGitHubContextFromUrl(rawUrl)
+  if (!ctx) return null
+  return {
+    owner: ctx.owner,
+    repo: ctx.repo,
+    normalizedUrl: ctx.normalizedRepoUrl
+  }
 }
 
 export function parseGitHubRepoFromWindowTitle(windowTitle: string): ParsedRepoRef | null {
@@ -434,20 +688,71 @@ export type AnalyzeRepoErrorCode =
   | 'NOT_FOUND'
   | 'RATE_LIMIT'
   | 'EMPTY_REPO'
+  | 'BINARY_FILE'
   | 'LLM_ERROR'
   | 'NETWORK_ERROR'
 
 export interface AnalyzeRepoSuccess {
   ok: true
+  kind?: 'repo'
   owner: string
   repo: string
   defaultBranch: string
   commitSha: string
+  pageUrl?: string
+  contextKey?: string
   cached: boolean
   analysisMode: AnalysisMode
   result: RepoAnalysisResult
   analyzedAt: number
 }
+
+export interface AnalyzePullRequestSuccess {
+  ok: true
+  kind: 'pull_request'
+  owner: string
+  repo: string
+  prNumber: number
+  pageUrl: string
+  contextKey: string
+  cached: boolean
+  isLargePr: boolean
+  result: PullRequestAnalysisResult
+  analyzedAt: number
+}
+
+export interface AnalyzeIssueSuccess {
+  ok: true
+  kind: 'issue'
+  owner: string
+  repo: string
+  issueNumber: number
+  pageUrl: string
+  contextKey: string
+  cached: boolean
+  result: IssueAnalysisResult
+  analyzedAt: number
+}
+
+export interface AnalyzeFileSuccess {
+  ok: true
+  kind: 'file'
+  owner: string
+  repo: string
+  ref: string
+  filePath: string
+  pageUrl: string
+  contextKey: string
+  cached: boolean
+  result: FileAnalysisResult
+  analyzedAt: number
+}
+
+export type AnalyzeContextSuccess =
+  | AnalyzeRepoSuccess
+  | AnalyzePullRequestSuccess
+  | AnalyzeIssueSuccess
+  | AnalyzeFileSuccess
 
 export interface AnalyzeRepoError {
   ok: false
@@ -457,6 +762,7 @@ export interface AnalyzeRepoError {
 }
 
 export type AnalyzeRepoResponse = AnalyzeRepoSuccess | AnalyzeRepoError
+export type AnalyzeContextResponse = AnalyzeContextSuccess | AnalyzeRepoError
 
 export type AnalysisProgressStage = 'parsing' | 'metadata' | 'files' | 'synthesizing'
 
@@ -466,19 +772,32 @@ export interface AnalysisProgressEvent {
 }
 
 export interface CachedAnalysisEntry {
+  kind?: GitHubContextKind
+  label?: string
   owner: string
   repo: string
-  defaultBranch: string
-  commitSha: string
-  analysisMode: AnalysisMode
-  result: RepoAnalysisResult
+  defaultBranch?: string
+  commitSha?: string
+  prNumber?: number
+  issueNumber?: number
+  isLargePr?: boolean
+  ref?: string
+  filePath?: string
+  pageUrl?: string
+  contextKey?: string
+  analysisMode?: AnalysisMode
+  result:
+    | RepoAnalysisResult
+    | PullRequestAnalysisResult
+    | IssueAnalysisResult
+    | FileAnalysisResult
   analyzedAt: number
 }
 
 export interface WindowStatePayload {
   isExpanded: boolean
   isPinned: boolean
-  activeRepo: ParsedRepoRef | null
+  activeContext: GitHubPageContext | null
 }
 
 export interface SettingsStatus {
@@ -491,6 +810,7 @@ export interface SettingsStatus {
 
 export interface RepoLensAPI {
   analyzeRepo: (request: AnalyzeRepoRequest) => Promise<AnalyzeRepoResponse>
+  analyzeContext: (request: AnalyzeContextRequest) => Promise<AnalyzeContextResponse>
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => () => void
   expandPanel: () => Promise<WindowStatePayload>
   collapsePanel: () => Promise<WindowStatePayload>
@@ -498,7 +818,7 @@ export interface RepoLensAPI {
   togglePin: () => Promise<boolean>
   getWindowState: () => Promise<WindowStatePayload>
   onWindowStateChanged: (cb: (state: WindowStatePayload) => void) => () => void
-  onActiveRepoChanged: (cb: (repo: ParsedRepoRef | null) => void) => () => void
+  onActiveRepoChanged: (cb: (context: GitHubPageContext | null) => void) => () => void
   onOpenSettingsRequested: (cb: () => void) => () => void
   movePill: (dx: number, dy: number) => Promise<void>
   savePillPosition: () => Promise<void>
@@ -506,7 +826,7 @@ export interface RepoLensAPI {
   saveSettings: (settings: AppSettingsInput) => Promise<SettingsStatus>
   clearCache: () => Promise<number>
   getHistory: () => Promise<HistoryItem[]>
-  loadCachedAnalysis: (cacheKey: string) => Promise<AnalyzeRepoSuccess | null>
+  loadCachedAnalysis: (cacheKey: string) => Promise<AnalyzeContextSuccess | null>
   deleteHistoryItem: (cacheKey: string) => Promise<boolean>
   askRepoQuestion: (request: AskRepoQuestionRequest) => Promise<AskRepoQuestionResponse>
   openExternal: (url: string) => Promise<boolean>

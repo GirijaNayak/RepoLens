@@ -7,7 +7,7 @@ export default function App() {
   const [windowState, setWindowState] = useState<WindowStatePayload>({
     isExpanded: false,
     isPinned: true,
-    activeRepo: null
+    activeContext: null
   })
   const [openSettingsSignal, setOpenSettingsSignal] = useState(0)
 
@@ -23,8 +23,8 @@ export default function App() {
       setWindowState(next)
     })
 
-    const unsubActiveRepo = window.repoLens.onActiveRepoChanged((activeRepo) => {
-      setWindowState((prev) => ({ ...prev, activeRepo }))
+    const unsubActiveRepo = window.repoLens.onActiveRepoChanged((activeContext) => {
+      setWindowState((prev) => ({ ...prev, activeContext }))
     })
 
     const unsubOpenSettings = window.repoLens.onOpenSettingsRequested(() => {
@@ -60,7 +60,7 @@ export default function App() {
   if (!windowState.isExpanded) {
     return (
       <FloatingPill
-        hasActiveRepo={Boolean(windowState.activeRepo)}
+        hasActiveRepo={Boolean(windowState.activeContext)}
         onExpand={handleExpand}
       />
     )
@@ -69,7 +69,7 @@ export default function App() {
   return (
     <ExpandedPanel
       isPinned={windowState.isPinned}
-      activeRepo={windowState.activeRepo}
+      activeContext={windowState.activeContext}
       openSettingsSignal={openSettingsSignal}
       onCollapse={handleCollapse}
       onTogglePin={handleTogglePin}

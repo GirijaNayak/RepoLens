@@ -6,9 +6,10 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
 import {
-  extractGitHubRepoFromBrowserUrl,
+  createRepoContext,
+  extractGitHubContextFromUrl,
   parseGitHubRepoFromWindowTitle,
-  type ParsedRepoRef
+  type GitHubPageContext
 } from '../shared/types'
 
 const execFileAsync = promisify(execFile)
@@ -20,6 +21,7 @@ export type BrowserWatcherEvent =
       owner: string
       repo: string
       browser: string
+      context: GitHubPageContext
     }
   | { type: 'non_github' }
   | { type: 'self_focus' }
@@ -330,7 +332,7 @@ export class BrowserWatcher extends EventEmitter {
   private emitResolved(event: BrowserWatcherEvent): void {
     const signature =
       event.type === 'github_repo'
-        ? `github_repo:${event.owner}/${event.repo}:${event.browser}`
+        ? `github_repo:${event.context.contextKey}:${event.browser}`
         : event.type
 
     if (signature === this.lastEmittedSignature) {
@@ -368,22 +370,26 @@ export class BrowserWatcher extends EventEmitter {
 
     if (parsed.type === 'github_repo') {
       const browser = parsed.browser || 'browser'
-      let repoRef: ParsedRepoRef | null = null
+      let context: GitHubPageContext | null = null
 
       if (parsed.url) {
-        repoRef = extractGitHubRepoFromBrowserUrl(parsed.url)
+        context = extractGitHubContextFromUrl(parsed.url)
       }
-      if (!repoRef && parsed.title) {
-        repoRef = parseGitHubRepoFromWindowTitle(parsed.title)
+      if (!context && parsed.title) {
+        const titleRepo = parseGitHubRepoFromWindowTitle(parsed.title)
+        if (titleRepo) {
+          context = createRepoContext(titleRepo.owner, titleRepo.repo)
+        }
       }
 
-      if (repoRef) {
+      if (context) {
         this.emitResolved({
           type: 'github_repo',
-          url: repoRef.normalizedUrl,
-          owner: repoRef.owner,
-          repo: repoRef.repo,
-          browser
+          url: context.pageUrl,
+          owner: context.owner,
+          repo: context.repo,
+          browser,
+          context
         })
       } else {
         this.emitResolved({ type: 'non_github' })
@@ -498,17 +504,20 @@ return appName & "\t" & tabUrl & "\t" & winTitle
             this.emitResolved({ type: 'non_github' })
             return
           }
-          const repoRef =
-            (tabUrl ? extractGitHubRepoFromBrowserUrl(tabUrl) : null) ??
-            (winTitle ? parseGitHubRepoFromWindowTitle(winTitle) : null)
+          const titleRepo =
+            !tabUrl && winTitle ? parseGitHubRepoFromWindowTitle(winTitle) : null
+          const context =
+            (tabUrl ? extractGitHubContextFromUrl(tabUrl) : null) ??
+            (titleRepo ? createRepoContext(titleRepo.owner, titleRepo.repo) : null)
 
-          if (repoRef) {
+          if (context) {
             this.emitResolved({
               type: 'github_repo',
-              url: repoRef.normalizedUrl,
-              owner: repoRef.owner,
-              repo: repoRef.repo,
-              browser: appName
+              url: context.pageUrl,
+              owner: context.owner,
+              repo: context.repo,
+              browser: appName,
+              context
             })
           } else {
             this.emitResolved({ type: 'non_github' })

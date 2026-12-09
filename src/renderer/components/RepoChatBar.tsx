@@ -1,20 +1,52 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowUp, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
-import type { RepoChatMessage } from '../../shared/types'
+import type { GitHubContextKind, RepoChatMessage } from '../../shared/types'
 
 interface RepoChatBarProps {
+  kind: GitHubContextKind
   owner: string
   repo: string
-  commitSha: string
+  contextKey: string
+  sessionKey: string
 }
 
-const STARTER_QUESTIONS = [
-  'What problem does this actually solve?',
-  'Could a non-programmer use this?',
-  'What are the main moving parts?'
-]
+const STARTER_QUESTIONS_BY_KIND: Record<GitHubContextKind, string[]> = {
+  repo: [
+    'What problem does this actually solve?',
+    'Could a non-programmer use this?',
+    'What are the main moving parts?'
+  ],
+  pull_request: [
+    'What breaks if something goes wrong?',
+    'Why was this change needed?',
+    'Does this affect everyday users?'
+  ],
+  issue: [
+    'Is there a safe workaround right now?',
+    'Who is waiting on what?',
+    'What is the root cause in plain English?'
+  ],
+  file: [
+    'What would break if this file were deleted?',
+    'Explain the main logic like I am 12',
+    'How does other code talk to this file?'
+  ]
+}
 
-export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
+const SECTION_LABEL_BY_KIND: Record<GitHubContextKind, string> = {
+  repo: 'ASK ABOUT THIS REPO',
+  pull_request: 'ASK ABOUT THIS PR',
+  issue: 'ASK ABOUT THIS ISSUE',
+  file: 'ASK ABOUT THIS FILE'
+}
+
+export function RepoChatBar({
+  kind,
+  owner,
+  repo,
+  contextKey,
+  sessionKey
+}: RepoChatBarProps) {
   const [isOpen, setIsOpen] = useState(true)
   const [messages, setMessages] = useState<RepoChatMessage[]>([])
   const [input, setInput] = useState('')
@@ -22,12 +54,14 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
   const [error, setError] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
 
+  const starterQuestions = STARTER_QUESTIONS_BY_KIND[kind]
+
   useEffect(() => {
     setMessages([])
     setInput('')
     setError(null)
     setIsAsking(false)
-  }, [owner, repo, commitSha])
+  }, [owner, repo, contextKey, sessionKey])
 
   useEffect(() => {
     if (messages.length > 0 || isAsking) {
@@ -50,6 +84,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
       const response = await window.repoLens.askRepoQuestion({
         owner,
         repo,
+        contextKey,
         question,
         history: priorHistory.slice(-6)
       })
@@ -79,7 +114,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
         className="geist-focus w-full flex items-center justify-between px-3 py-2 bg-[#000000] hover:bg-[#0A0A0A] transition-colors cursor-pointer"
       >
         <span className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
-          ASK ABOUT THIS REPO
+          {SECTION_LABEL_BY_KIND[kind]}
         </span>
         {isOpen ? (
           <ChevronDown className="w-3.5 h-3.5 text-[#71717A]" />
@@ -92,7 +127,7 @@ export function RepoChatBar({ owner, repo, commitSha }: RepoChatBarProps) {
         <div className="px-2.5 pb-2.5 pt-0.5 space-y-2">
           {messages.length === 0 && (
             <div className="flex flex-wrap gap-1">
-              {STARTER_QUESTIONS.map((q) => (
+              {starterQuestions.map((q) => (
                 <button
                   key={q}
                   type="button"

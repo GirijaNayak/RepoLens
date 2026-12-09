@@ -14,42 +14,54 @@ import {
 } from 'lucide-react'
 import type {
   AnalysisProgressEvent,
+  AnalyzeContextSuccess,
   AnalyzeRepoError,
-  AnalyzeRepoSuccess,
+  GitHubContextKind,
+  GitHubPageContext,
   HistoryItem,
-  ParsedRepoRef,
   SettingsStatus
 } from '../../shared/types'
+import { createRepoContext } from '../../shared/types'
+import { FileView } from './FileView'
+import { IssueView } from './IssueView'
 import { JargonGlossary } from './JargonGlossary'
 import { LoadingProgress } from './LoadingProgress'
 import { MermaidDiagram, MermaidViewerOverlay } from './MermaidDiagram'
+import { PullRequestView } from './PullRequestView'
 import { RepoChatBar } from './RepoChatBar'
 import { SettingsModal } from './SettingsModal'
 import { WalkthroughStepper } from './WalkthroughStepper'
 
 interface ExpandedPanelProps {
   isPinned: boolean
-  activeRepo: ParsedRepoRef | null
+  activeContext: GitHubPageContext | null
   openSettingsSignal: number
   onCollapse: () => void
   onTogglePin: () => void
 }
 
+const HISTORY_KIND_BADGE: Record<GitHubContextKind, string> = {
+  repo: 'REPO',
+  pull_request: 'PR',
+  issue: 'ISSUE',
+  file: 'FILE'
+}
+
 export function ExpandedPanel({
   isPinned,
-  activeRepo,
+  activeContext,
   openSettingsSignal,
   onCollapse,
   onTogglePin
 }: ExpandedPanelProps) {
   const [isLoading, setIsLoading] = useState(false)
   const [progress, setProgress] = useState<AnalysisProgressEvent | null>(null)
-  const [analysis, setAnalysis] = useState<AnalyzeRepoSuccess | null>(null)
-  const [lastRequestedUrl, setLastRequestedUrl] = useState<string | null>(null)
+  const [analysis, setAnalysis] = useState<AnalyzeContextSuccess | null>(null)
+  const [lastRequestedContext, setLastRequestedContext] = useState<GitHubPageContext | null>(null)
   const [error, setError] = useState<AnalyzeRepoError | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null)
-  const [dismissedBannerRepoUrl, setDismissedBannerRepoUrl] = useState<string | null>(null)
+  const [dismissedBannerContextKey, setDismissedBannerContextKey] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [viewerSvg, setViewerSvg] = useState<string | null>(null)
 
@@ -92,10 +104,10 @@ export function ExpandedPanel({
   }, [openSettingsSignal])
 
   useEffect(() => {
-    if (activeRepo && activeRepo.normalizedUrl !== dismissedBannerRepoUrl) {
-      setDismissedBannerRepoUrl(null)
+    if (activeContext && activeContext.contextKey !== dismissedBannerContextKey) {
+      setDismissedBannerContextKey(null)
     }
-  }, [activeRepo, dismissedBannerRepoUrl])
+  }, [activeContext, dismissedBannerContextKey])
 
   const openExternal = (url: string) => {
     void window.repoLens.openExternal(url)
@@ -111,7 +123,7 @@ export function ExpandedPanel({
     void window.repoLens.setDiagramViewerOpen(false)
   }
 
-  const runAnalysis = async (targetUrl: string, forceRefresh = false) => {
+  const runContextAnalysis = async (targetContext: GitHubPageContext, forceRefresh = false) => {
     if (settingsStatus && !settingsStatus.hasApiKey) {
       setError({
         ok: false,
@@ -122,14 +134,14 @@ export function ExpandedPanel({
       return
     }
 
-    setLastRequestedUrl(targetUrl)
+    setLastRequestedContext(targetContext)
     setError(null)
     setIsLoading(true)
     setProgress({ stage: 'parsing', message: 'Connecting to GitHub' })
 
     try {
-      const response = await window.repoLens.analyzeRepo({
-        url: targetUrl,
+      const response = await window.repoLens.analyzeContext({
+        context: targetContext,
         forceRefresh
       })
 
@@ -147,7 +159,7 @@ export function ExpandedPanel({
       setError({
         ok: false,
         code: 'NETWORK_ERROR',
-        message: err instanceof Error ? err.message : 'Unexpected error while analyzing repository.'
+        message: err instanceof Error ? err.message : 'Unexpected error while analyzing page.'
       })
     } finally {
       setIsLoading(false)
@@ -158,7 +170,7 @@ export function ExpandedPanel({
   const handleLoadHistoryItem = async (item: HistoryItem) => {
     const loaded = await window.repoLens.loadCachedAnalysis(item.cacheKey)
     if (loaded) {
-      setLastRequestedUrl(`https://github.com/${loaded.owner}/${loaded.repo}`)
+      setLastRequestedContext(createRepoContext(loaded.owner, loaded.repo))
       setError(null)
       setAnalysis(loaded)
     } else {
@@ -171,16 +183,86 @@ export function ExpandedPanel({
     setHistory((prev) => prev.filter((item) => item.cacheKey !== cacheKey))
   }
 
-  const isViewingDifferentRepo =
-    Boolean(analysis && activeRepo) &&
-    `${analysis?.owner.toLowerCase()}/${analysis?.repo.toLowerCase()}` !==
-      `${activeRepo?.owner.toLowerCase()}/${activeRepo?.repo.toLowerCase()}`
+  const currentAnalysisKind: GitHubContextKind = analysis?.kind ?? 'repo'
+  const currentAnalysisContextKey = analysis
+    ? analysis.contextKey || `repo:${analysis.owner.toLowerCase()}/${analysis.repo.toLowerCase()}`
+    : ''
+
+  const isViewingDifferentContext =
+    Boolean(analysis && activeContext) &&
+    currentAnalysisContextKey !== activeContext?.contextKey
 
   const showNewRepoBanner =
-    isViewingDifferentRepo &&
-    Boolean(activeRepo) &&
-    activeRepo?.normalizedUrl !== dismissedBannerRepoUrl &&
+    isViewingDifferentContext &&
+    Boolean(activeContext) &&
+    activeContext?.contextKey !== dismissedBannerContextKey &&
     !isLoading
+
+  const buildContextFromAnalysis = (item: AnalyzeContextSuccess): GitHubPageContext => {
+    const kind = item.kind ?? 'repo'
+    if (kind === 'pull_request' && item.kind === 'pull_request') {
+      return {
+        kind: 'pull_request',
+        owner: item.owner,
+        repo: item.repo,
+        normalizedRepoUrl: `https://github.com/${item.owner}/${item.repo}`,
+        pageUrl: item.pageUrl,
+        contextKey: item.contextKey,
+        prNumber: item.prNumber
+      }
+    }
+    if (kind === 'issue' && item.kind === 'issue') {
+      return {
+        kind: 'issue',
+        owner: item.owner,
+        repo: item.repo,
+        normalizedRepoUrl: `https://github.com/${item.owner}/${item.repo}`,
+        pageUrl: item.pageUrl,
+        contextKey: item.contextKey,
+        issueNumber: item.issueNumber
+      }
+    }
+    if (kind === 'file' && item.kind === 'file') {
+      return {
+        kind: 'file',
+        owner: item.owner,
+        repo: item.repo,
+        normalizedRepoUrl: `https://github.com/${item.owner}/${item.repo}`,
+        pageUrl: item.pageUrl,
+        contextKey: item.contextKey,
+        ref: item.ref,
+        filePath: item.filePath,
+        rawBlobSegments: [item.ref, ...item.filePath.split('/').filter(Boolean)]
+      }
+    }
+    return createRepoContext(item.owner, item.repo)
+  }
+
+  const getBannerMeta = (ctx: GitHubPageContext): { label: string; buttonLabel: string } => {
+    if (ctx.kind === 'pull_request') {
+      return {
+        label: `PR #${ctx.prNumber} detected`,
+        buttonLabel: 'Explain PR'
+      }
+    }
+    if (ctx.kind === 'issue') {
+      return {
+        label: `Issue #${ctx.issueNumber} detected`,
+        buttonLabel: 'Summarize'
+      }
+    }
+    if (ctx.kind === 'file') {
+      const fileName = (ctx.filePath ?? '').split('/').pop() || ctx.filePath || 'File'
+      return {
+        label: `${fileName} detected`,
+        buttonLabel: 'Explain File'
+      }
+    }
+    return {
+      label: `${ctx.owner}/${ctx.repo}`,
+      buttonLabel: 'Summarize Repo'
+    }
+  }
 
   const showMissingKeyBanner =
     settingsStatus !== null && !settingsStatus.hasApiKey && !settingsOpen
@@ -288,36 +370,37 @@ export function ExpandedPanel({
           </div>
         </header>
 
-        {/* Non-intrusive New Repo Detected Banner */}
-        {showNewRepoBanner && activeRepo && (
-          <div className="px-3 py-1.5 bg-[#111111] border-b border-[#242424] flex items-center justify-between gap-2 shrink-0">
-            <p className="text-[11px] text-[#A1A1AA] truncate">
-              <span className="font-mono font-medium text-[#EDEDED]">
-                {activeRepo.owner}/{activeRepo.repo}
-              </span>
-            </p>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setDismissedBannerRepoUrl(activeRepo.normalizedUrl)
-                  void runAnalysis(activeRepo.normalizedUrl, false)
-                }}
-                className="geist-focus px-2 py-0.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[10px] font-medium text-[#000000] transition-all cursor-pointer"
-              >
-                Switch &amp; Summarize
-              </button>
-              <button
-                type="button"
-                onClick={() => setDismissedBannerRepoUrl(activeRepo.normalizedUrl)}
-                aria-label="Dismiss new repo banner"
-                className="geist-focus p-0.5 rounded text-[#71717A] hover:text-[#EDEDED] cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
+        {/* Non-intrusive Live Navigation Banner */}
+        {showNewRepoBanner && activeContext && (() => {
+          const meta = getBannerMeta(activeContext)
+          return (
+            <div className="px-3 py-1.5 bg-[#111111] border-b border-[#242424] flex items-center justify-between gap-2 shrink-0">
+              <p className="text-[11px] font-mono font-medium text-[#EDEDED] truncate">
+                {meta.label}
+              </p>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedBannerContextKey(activeContext.contextKey)
+                    void runContextAnalysis(activeContext, false)
+                  }}
+                  className="geist-focus px-2 py-0.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-[10px] font-medium text-[#000000] transition-all cursor-pointer"
+                >
+                  {meta.buttonLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDismissedBannerContextKey(activeContext.contextKey)}
+                  aria-label="Dismiss context banner"
+                  className="geist-focus p-0.5 rounded text-[#71717A] hover:text-[#EDEDED] cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )
+        })()}
 
         {/* Scrollable Content Area */}
         <main className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
@@ -358,11 +441,25 @@ export function ExpandedPanel({
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2 pl-6">
-                  {error.code === 'LLM_ERROR' && lastRequestedUrl && (
+                <div className="flex items-center flex-wrap gap-2 pl-6">
+                  {error.code === 'BINARY_FILE' && lastRequestedContext && (
                     <button
                       type="button"
-                      onClick={() => void runAnalysis(lastRequestedUrl, true)}
+                      onClick={() =>
+                        void runContextAnalysis(
+                          createRepoContext(lastRequestedContext.owner, lastRequestedContext.repo),
+                          false
+                        )
+                      }
+                      className="geist-focus px-3 py-1.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] text-xs font-medium text-[#000000] cursor-pointer"
+                    >
+                      Summarize Whole Repo
+                    </button>
+                  )}
+                  {error.code === 'LLM_ERROR' && lastRequestedContext && (
+                    <button
+                      type="button"
+                      onClick={() => void runContextAnalysis(lastRequestedContext, true)}
                       className="geist-focus inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] text-xs font-medium text-[#000000] cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
@@ -396,45 +493,103 @@ export function ExpandedPanel({
                 {/* Vercel Hero Card */}
                 <section className="vercel-grid-surface rounded-lg bg-[#0A0A0A] border border-[#242424] p-3.5">
                   <div className="relative z-10 space-y-2.5">
-                    {activeRepo ? (
+                    {activeContext ? (
                       <>
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#000000] border border-[#242424] font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
                             <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse" />
-                            <span>ACTIVE IN BROWSER</span>
+                            <span>
+                              {activeContext.kind === 'pull_request'
+                                ? `PULL REQUEST #${activeContext.prNumber}`
+                                : activeContext.kind === 'issue'
+                                  ? `ISSUE #${activeContext.issueNumber}`
+                                  : activeContext.kind === 'file'
+                                    ? 'CODE FILE'
+                                    : 'REPOSITORY'}
+                            </span>
                           </span>
                           <button
                             type="button"
-                            onClick={() => openExternal(activeRepo.normalizedUrl)}
-                            title="Open repository on GitHub"
+                            onClick={() => openExternal(activeContext.pageUrl)}
+                            title="Open page on GitHub"
                             className="geist-focus p-1 rounded text-[#71717A] hover:text-[#0070F3] transition-colors cursor-pointer"
                           >
                             <ExternalLink className="w-3 h-3" />
                           </button>
                         </div>
 
-                        <div className="space-y-1">
-                          <h2 className="font-mono text-[15px] tracking-[-0.02em] leading-snug truncate">
-                            <span className="text-[#71717A] font-normal">
-                              {activeRepo.owner} /{' '}
-                            </span>
-                            <span className="text-[#FFFFFF] font-semibold">
-                              {activeRepo.repo}
-                            </span>
-                          </h2>
-                          <p className="text-xs text-[#A0A0A0] leading-relaxed">
-                            Generate a plain-English guide, analogy, and flow diagram.
-                          </p>
-                        </div>
+                        {activeContext.kind === 'file' ? (
+                          <div className="space-y-1">
+                            <h2 className="font-mono text-[15px] tracking-[-0.02em] leading-snug text-[#FFFFFF] font-semibold truncate">
+                              {(activeContext.filePath ?? '').split('/').pop() ||
+                                activeContext.filePath}
+                            </h2>
+                            <p
+                              className="font-mono text-[11px] text-[#8F8F8F] truncate"
+                              title={activeContext.filePath}
+                            >
+                              {activeContext.filePath}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <h2 className="font-mono text-[15px] tracking-[-0.02em] leading-snug truncate">
+                              <span className="text-[#71717A] font-normal">
+                                {activeContext.owner} /{' '}
+                              </span>
+                              <span className="text-[#FFFFFF] font-semibold">
+                                {activeContext.repo}
+                              </span>
+                            </h2>
+                            <p className="text-xs text-[#A0A0A0] leading-relaxed">
+                              {activeContext.kind === 'pull_request' ? (
+                                <span className="font-mono text-[#EDEDED]">
+                                  PR #{activeContext.prNumber}
+                                </span>
+                              ) : activeContext.kind === 'issue' ? (
+                                <span className="font-mono text-[#EDEDED]">
+                                  Issue #{activeContext.issueNumber}
+                                </span>
+                              ) : (
+                                'Generate a plain-English guide, analogy, and flow diagram.'
+                              )}
+                            </p>
+                          </div>
+                        )}
 
-                        <button
-                          type="button"
-                          onClick={() => void runAnalysis(activeRepo.normalizedUrl, false)}
-                          className="geist-focus w-full py-2 px-3 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-xs font-medium text-[#000000] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                        >
-                          <span>Summarize Repository</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void runContextAnalysis(activeContext, false)}
+                            className="geist-focus w-full py-2 px-3 rounded-[6px] bg-[#FFFFFF] hover:bg-[#E4E4E7] active:scale-[0.99] text-xs font-medium text-[#000000] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            <span>
+                              {activeContext.kind === 'pull_request'
+                                ? 'Explain This PR'
+                                : activeContext.kind === 'issue'
+                                  ? 'Summarize Thread'
+                                  : activeContext.kind === 'file'
+                                    ? 'Explain This File'
+                                    : 'Summarize Repository'}
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+
+                          {activeContext.kind !== 'repo' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void runContextAnalysis(
+                                  createRepoContext(activeContext.owner, activeContext.repo),
+                                  false
+                                )
+                              }
+                              className="geist-focus w-full py-1.5 px-3 rounded-[6px] bg-[#0A0A0A] hover:bg-[#161616] border border-[#242424] hover:border-[#3F3F46] text-[11px] font-medium text-[#A1A1AA] hover:text-[#EDEDED] transition-colors cursor-pointer"
+                            >
+                              Summarize Whole Repo
+                            </button>
+                          )}
+                        </div>
                       </>
                     ) : (
                       <div className="py-1.5 space-y-1.5">
@@ -458,47 +613,82 @@ export function ExpandedPanel({
                 {history.length > 0 && (
                   <section className="space-y-1.5">
                     <div className="font-mono text-[10px] uppercase tracking-wider text-[#71717A]">
-                      RECENT REPOSITORIES
+                      RECENT SUMMARIES
                     </div>
                     <div className="rounded-lg border border-[#242424] bg-[#111111] divide-y divide-[#242424] max-h-[195px] overflow-y-auto custom-scrollbar">
-                      {history.map((item) => (
-                        <div
-                          key={item.cacheKey}
-                          className="group relative flex items-center justify-between gap-2 px-3 py-2 hover:bg-[#161616] active:bg-[#1C1C1C] transition-colors"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => void handleLoadHistoryItem(item)}
-                            className="geist-focus flex-1 min-w-0 text-left cursor-pointer rounded"
+                      {history.map((item) => {
+                        const itemKind: GitHubContextKind = item.kind ?? 'repo'
+                        const itemLabel = item.label || `${item.owner}/${item.repo}`
+                        return (
+                          <div
+                            key={item.cacheKey}
+                            className="group relative flex items-center justify-between gap-2 px-3 py-2 hover:bg-[#161616] active:bg-[#1C1C1C] transition-colors"
                           >
-                            <div className="font-mono text-xs font-medium text-[#EDEDED] truncate">
-                              {item.owner}/{item.repo}
-                            </div>
-                            <div className="text-[11px] text-[#8F8F8F] truncate mt-0.5">
-                              {item.oneLiner}
-                            </div>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              void handleDeleteHistoryItem(item.cacheKey)
-                            }}
-                            title="Remove from history"
-                            aria-label={`Remove ${item.owner}/${item.repo} from history`}
-                            className="geist-focus opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[#71717A] hover:text-[#FF4545] hover:bg-[#242424] transition-opacity cursor-pointer shrink-0"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
+                            <button
+                              type="button"
+                              onClick={() => void handleLoadHistoryItem(item)}
+                              className="geist-focus flex-1 min-w-0 text-left cursor-pointer rounded"
+                            >
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="px-1 py-0.5 rounded bg-[#000000] border border-[#242424] font-mono text-[9px] uppercase tracking-wider text-[#8F8F8F] shrink-0">
+                                  {HISTORY_KIND_BADGE[itemKind]}
+                                </span>
+                                <span className="font-mono text-xs font-medium text-[#EDEDED] truncate">
+                                  {itemLabel}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-[#8F8F8F] truncate mt-0.5">
+                                {item.oneLiner}
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                void handleDeleteHistoryItem(item.cacheKey)
+                              }}
+                              title="Remove from history"
+                              aria-label={`Remove ${itemLabel} from history`}
+                              className="geist-focus opacity-0 group-hover:opacity-100 focus:opacity-100 p-1 rounded text-[#71717A] hover:text-[#FF4545] hover:bg-[#242424] transition-opacity cursor-pointer shrink-0"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )
+                      })}
                     </div>
                   </section>
                 )}
               </div>
             )}
 
-            {!isLoading && analysis && (
+            {!isLoading && analysis && analysis.kind === 'pull_request' && (
+              <PullRequestView
+                analysis={analysis}
+                onReanalyze={() => void runContextAnalysis(buildContextFromAnalysis(analysis), true)}
+                onOpenExternal={openExternal}
+              />
+            )}
+
+            {!isLoading && analysis && analysis.kind === 'issue' && (
+              <IssueView
+                analysis={analysis}
+                onReanalyze={() => void runContextAnalysis(buildContextFromAnalysis(analysis), true)}
+                onOpenExternal={openExternal}
+              />
+            )}
+
+            {!isLoading && analysis && analysis.kind === 'file' && (
+              <FileView
+                analysis={analysis}
+                onReanalyze={() => void runContextAnalysis(buildContextFromAnalysis(analysis), true)}
+                onOpenExternal={openExternal}
+              />
+            )}
+
+            {!isLoading &&
+              analysis &&
+              (analysis.kind === undefined || analysis.kind === 'repo') && (
               <div className="space-y-3 pb-1">
                 {/* Results Header & One-Liner Hero */}
                 <div className="space-y-2">
@@ -528,8 +718,8 @@ export function ExpandedPanel({
                       <button
                         type="button"
                         onClick={() =>
-                          void runAnalysis(
-                            `https://github.com/${analysis.owner}/${analysis.repo}`,
+                          void runContextAnalysis(
+                            createRepoContext(analysis.owner, analysis.repo),
                             true
                           )
                         }
@@ -623,9 +813,11 @@ export function ExpandedPanel({
           {/* Docked Q&A Footer on #000000 */}
           {!isLoading && analysis && (
             <RepoChatBar
+              kind={currentAnalysisKind}
               owner={analysis.owner}
               repo={analysis.repo}
-              commitSha={analysis.commitSha}
+              contextKey={currentAnalysisContextKey}
+              sessionKey={`${currentAnalysisContextKey}:${analysis.analyzedAt}`}
             />
           )}
         </main>

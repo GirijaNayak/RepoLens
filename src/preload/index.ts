@@ -1,16 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   AnalysisProgressEvent,
+  AnalyzeContextRequest,
   AnalyzeRepoRequest,
   AppSettingsInput,
   AskRepoQuestionRequest,
-  ParsedRepoRef,
+  GitHubPageContext,
   RepoLensAPI,
   WindowStatePayload
 } from '../shared/types'
 
 const api: RepoLensAPI = {
   analyzeRepo: (request: AnalyzeRepoRequest) => ipcRenderer.invoke('analyze-repo', request),
+  analyzeContext: (request: AnalyzeContextRequest) =>
+    ipcRenderer.invoke('analyze-context', request),
   onAnalysisProgress: (cb: (event: AnalysisProgressEvent) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, data: AnalysisProgressEvent) => cb(data)
     ipcRenderer.on('analysis-progress', listener)
@@ -30,8 +33,9 @@ const api: RepoLensAPI = {
       ipcRenderer.removeListener('window-state-changed', listener)
     }
   },
-  onActiveRepoChanged: (cb: (repo: ParsedRepoRef | null) => void) => {
-    const listener = (_event: Electron.IpcRendererEvent, repo: ParsedRepoRef | null) => cb(repo)
+  onActiveRepoChanged: (cb: (context: GitHubPageContext | null) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, context: GitHubPageContext | null) =>
+      cb(context)
     ipcRenderer.on('active-repo-changed', listener)
     return () => {
       ipcRenderer.removeListener('active-repo-changed', listener)
