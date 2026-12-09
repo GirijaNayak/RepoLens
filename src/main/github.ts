@@ -113,7 +113,7 @@ export interface FetchedRepoContext {
 function buildGitHubHeaders(githubToken?: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: 'application/vnd.github+json',
-    'User-Agent': 'RepoPlain-Float/1.0'
+    'User-Agent': 'RepoLens/1.0'
   }
   const token = githubToken?.trim()
   if (token) {
@@ -122,7 +122,7 @@ function buildGitHubHeaders(githubToken?: string): Record<string, string> {
   return headers
 }
 
-function parseRateLimitError(res: Response, hasToken: boolean): AnalyzeRepoError | null {
+function parseRateLimitError(res: Response): AnalyzeRepoError | null {
   if (res.status !== 403 && res.status !== 429) {
     return null
   }
@@ -139,15 +139,11 @@ function parseRateLimitError(res: Response, hasToken: boolean): AnalyzeRepoError
       }
     }
 
-    const tokenHint = hasToken
-      ? 'Your GitHub token has hit the hourly rate limit.'
-      : 'Add an optional GitHub Token in Settings to raise the limit from 60 to 5,000 requests/hr.'
-
     return {
       ok: false,
       code: 'RATE_LIMIT',
       rateLimitResetMinutes: resetMinutes,
-      message: `GitHub API rate limit reached. Try again in about ${resetMinutes} minute${resetMinutes === 1 ? '' : 's'}. ${tokenHint}`
+      message: `GitHub's public rate limit was reached. Please try again in ${resetMinutes} minute${resetMinutes === 1 ? '' : 's'} (previously analyzed repos still load instantly from cache).`
     }
   }
 
@@ -284,7 +280,7 @@ async function fetchRawFile(
   const url = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(commitSha)}/${encodedPath}`
 
   const headers: Record<string, string> = {
-    'User-Agent': 'RepoPlain-Float/1.0'
+    'User-Agent': 'RepoLens/1.0'
   }
   if (githubToken?.trim()) {
     headers.Authorization = `Bearer ${githubToken.trim()}`
@@ -315,7 +311,6 @@ export async function fetchRepoMetadataAndHead(
   githubToken?: string
 ): Promise<{ ok: true; metadata: RepoMetadata } | { ok: false; error: AnalyzeRepoError }> {
   const headers = buildGitHubHeaders(githubToken)
-  const hasToken = Boolean(githubToken?.trim())
   const repoUrl = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`
 
   let repoRes: Response
@@ -332,27 +327,17 @@ export async function fetchRepoMetadataAndHead(
     }
   }
 
-  const rateErr = parseRateLimitError(repoRes, hasToken)
+  const rateErr = parseRateLimitError(repoRes)
   if (rateErr) return { ok: false, error: rateErr }
 
-  if (repoRes.status === 404) {
+  if (repoRes.status === 404 || repoRes.status === 403) {
     return {
       ok: false,
       error: {
         ok: false,
         code: 'NOT_FOUND',
-        message: 'Repository not found. Make sure the URL is correct and the repo is public.'
-      }
-    }
-  }
-
-  if (repoRes.status === 403) {
-    return {
-      ok: false,
-      error: {
-        ok: false,
-        code: 'NOT_FOUND',
-        message: 'Access denied to this repository. Make sure it is public or provide a valid GitHub Token in Settings.'
+        message:
+          'Private repositories cannot be accessed. RepoLens can only summarize public GitHub repositories.'
       }
     }
   }
@@ -386,6 +371,18 @@ export async function fetchRepoMetadataAndHead(
     private?: boolean
   }
 
+  if (repoJson.private === true) {
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: 'NOT_FOUND',
+        message:
+          'Private repositories cannot be accessed. RepoLens can only summarize public GitHub repositories.'
+      }
+    }
+  }
+
   const defaultBranch = repoJson.default_branch || 'main'
   const commitUrl = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/commits/${encodeURIComponent(defaultBranch)}`
 
@@ -403,7 +400,7 @@ export async function fetchRepoMetadataAndHead(
     }
   }
 
-  const commitRateErr = parseRateLimitError(commitRes, hasToken)
+  const commitRateErr = parseRateLimitError(commitRes)
   if (commitRateErr) return { ok: false, error: commitRateErr }
 
   if (commitRes.status === 409 || commitRes.status === 404 || commitRes.status === 422) {
@@ -459,7 +456,6 @@ export async function fetchRepoFiles(
   githubToken?: string
 ): Promise<{ ok: true; context: FetchedRepoContext } | { ok: false; error: AnalyzeRepoError }> {
   const headers = buildGitHubHeaders(githubToken)
-  const hasToken = Boolean(githubToken?.trim())
   const treeUrl = `https://api.github.com/repos/${encodeURIComponent(metadata.owner)}/${encodeURIComponent(metadata.repo)}/git/trees/${encodeURIComponent(metadata.commitSha)}?recursive=1`
 
   let treeRes: Response
@@ -476,7 +472,7 @@ export async function fetchRepoFiles(
     }
   }
 
-  const rateErr = parseRateLimitError(treeRes, hasToken)
+  const rateErr = parseRateLimitError(treeRes)
   if (rateErr) return { ok: false, error: rateErr }
 
   if (treeRes.status === 409) {
