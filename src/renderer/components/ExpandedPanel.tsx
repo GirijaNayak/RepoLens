@@ -29,6 +29,7 @@ import { LoadingProgress } from './LoadingProgress'
 import { MermaidDiagram, MermaidViewerOverlay } from './MermaidDiagram'
 import { PullRequestView } from './PullRequestView'
 import { RepoChatBar } from './RepoChatBar'
+import { RepoHealthCard } from './RepoHealthCard'
 import { SettingsModal } from './SettingsModal'
 import { WalkthroughStepper } from './WalkthroughStepper'
 
@@ -741,6 +742,10 @@ export function ExpandedPanel({
                     </p>
                   </div>
                 </div>
+
+                {analysis.result.repo_health && (
+                  <RepoHealthCard health={analysis.result.repo_health} />
+                )}
 
                 {/* Everyday Analogy Callout (left-accented) */}
                 <section className="rounded-lg bg-[#111111] border border-[#242424] border-l-2 border-l-[#EDEDED] p-3 space-y-1 selectable-text">

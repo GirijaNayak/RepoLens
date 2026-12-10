@@ -1,8 +1,10 @@
 import {
+  computeRepoHealthSignals,
   parseGitHubUrl,
   type AnalysisMode,
   type AnalyzeRepoError,
-  type ParsedRepoRef
+  type ParsedRepoRef,
+  type RepoHealthSignals
 } from '../shared/types'
 
 export { parseGitHubUrl }
@@ -133,6 +135,15 @@ export interface RepoMetadata {
   sizeKb: number
   isPrivate: boolean
   commitSha: string
+  stars: number
+  forks: number
+  openIssuesCount: number
+  pushedAt: string
+  archived: boolean
+  isFork: boolean
+  licenseSpdx: string | null
+  licenseName: string | null
+  healthSignals: RepoHealthSignals
 }
 
 export interface FetchedRepoContext {
@@ -408,6 +419,14 @@ export async function fetchRepoMetadataAndHead(
     description?: string | null
     size?: number
     private?: boolean
+    stargazers_count?: number
+    forks_count?: number
+    open_issues_count?: number
+    pushed_at?: string | null
+    updated_at?: string | null
+    archived?: boolean
+    fork?: boolean
+    license?: { spdx_id?: string | null; name?: string | null } | null
   }
 
   if (repoJson.private === true) {
@@ -476,6 +495,18 @@ export async function fetchRepoMetadataAndHead(
     }
   }
 
+  const stars = Number(repoJson.stargazers_count ?? 0)
+  const forks = Number(repoJson.forks_count ?? 0)
+  const openIssuesCount = Number(repoJson.open_issues_count ?? 0)
+  const pushedAt = String(repoJson.pushed_at ?? repoJson.updated_at ?? '')
+  const archived = Boolean(repoJson.archived)
+  const isFork = Boolean(repoJson.fork)
+  const licenseSpdx =
+    repoJson.license?.spdx_id && repoJson.license.spdx_id !== 'NOASSERTION'
+      ? String(repoJson.license.spdx_id)
+      : null
+  const licenseName = repoJson.license?.name ? String(repoJson.license.name) : null
+
   return {
     ok: true,
     metadata: {
@@ -485,7 +516,26 @@ export async function fetchRepoMetadataAndHead(
       description: repoJson.description ?? '',
       sizeKb: repoJson.size ?? 0,
       isPrivate: Boolean(repoJson.private),
-      commitSha: commitJson.sha
+      commitSha: commitJson.sha,
+      stars,
+      forks,
+      openIssuesCount,
+      pushedAt,
+      archived,
+      isFork,
+      licenseSpdx,
+      licenseName,
+      healthSignals: computeRepoHealthSignals({
+        stars,
+        forks,
+        openIssuesCount,
+        pushedAt,
+        archived,
+        isFork,
+        licenseSpdx,
+        licenseName,
+        treePaths: []
+      })
     }
   }
 }
@@ -557,6 +607,21 @@ export async function fetchRepoFiles(
 
   const allPaths = blobs.map((b) => b.path)
   const allTreePaths = new Set(allPaths)
+  const healthSignals = computeRepoHealthSignals({
+    stars: metadata.stars,
+    forks: metadata.forks,
+    openIssuesCount: metadata.openIssuesCount,
+    pushedAt: metadata.pushedAt,
+    archived: metadata.archived,
+    isFork: metadata.isFork,
+    licenseSpdx: metadata.licenseSpdx,
+    licenseName: metadata.licenseName,
+    treePaths: allTreePaths
+  })
+  const enrichedMetadata: RepoMetadata = {
+    ...metadata,
+    healthSignals
+  }
   const treeTruncated = Boolean(treeJson.truncated)
   const { analysisMode, nonExcluded, candidatePaths } = selectCandidatePaths(
     allPaths,
@@ -607,7 +672,7 @@ export async function fetchRepoFiles(
   return {
     ok: true,
     context: {
-      metadata,
+      metadata: enrichedMetadata,
       analysisMode,
       directoryTreeSummary,
       files: collectedFiles,

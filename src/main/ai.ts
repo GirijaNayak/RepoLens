@@ -5,6 +5,7 @@ import {
   PROVIDER_CONFIGS,
   PullRequestAnalysisResultSchema,
   RepoAnalysisResultSchema,
+  RepoAnalysisWithHealthSchema,
   type AIProvider,
   type AppSettings,
   type FileAnalysisResult,
@@ -35,6 +36,7 @@ const OPENAI_COMPAT_BASE_URLS: Partial<Record<AIProvider, string>> = {
 
 interface RepoChatContext {
   treeSummary: string
+  healthSummary: string
   analysisJson: string
 }
 
@@ -42,6 +44,25 @@ const repoChatContexts = new Map<string, RepoChatContext>()
 
 function buildRepoContextKey(owner: string, repo: string): string {
   return `repo:${owner.toLowerCase()}/${repo.toLowerCase()}`
+}
+
+function formatHealthChatSummary(
+  analysis: RepoAnalysisResult | PullRequestAnalysisResult | IssueAnalysisResult | FileAnalysisResult
+): string {
+  if (!('repo_health' in analysis) || !analysis.repo_health) {
+    return ''
+  }
+  const h = analysis.repo_health
+  const flagsText =
+    h.red_flags.length > 0
+      ? h.red_flags.map((f) => `${f.title} (${f.severity}): ${f.explanation}`).join('; ')
+      : 'None'
+  return [
+    `Verdict: ${h.verdict_badge} — ${h.verdict_one_liner}`,
+    `Maintenance: ${h.maintenance.label} (${h.maintenance.status}) — ${h.maintenance.detail}`,
+    `License: ${h.license.spdx} (${h.license.tier}) — ${h.license.plain_english}`,
+    `Setup & Red Flags: ${h.setup_friction.label} — ${h.setup_friction.detail} | Red flags: ${flagsText}`
+  ].join('\n')
 }
 
 export function saveRepoChatContext(
@@ -55,6 +76,7 @@ export function saveRepoChatContext(
   repoChatContexts.delete(key)
   repoChatContexts.set(key, {
     treeSummary: treeSummary.trim() || '(Context details unavailable from cache)',
+    healthSummary: formatHealthChatSummary(analysis),
     analysisJson: JSON.stringify(analysis)
   })
 
@@ -160,6 +182,74 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
       type: Type.STRING,
       description:
         'A simple, valid Mermaid flowchart TD diagram using strictly alphanumeric node IDs (like A, B, Step1) and double-quoted labels (like A["User Opens App"] --> B["Reads File"]). Do not include markdown fences.'
+    },
+    repo_health: {
+      type: Type.OBJECT,
+      properties: {
+        verdict_badge: {
+          type: Type.STRING,
+          enum: ['Recommended', 'Use With Caution', 'Reference Only', 'Archived']
+        },
+        verdict_one_liner: { type: Type.STRING, description: 'Max 18 words' },
+        maintenance: {
+          type: Type.OBJECT,
+          properties: {
+            status: {
+              type: Type.STRING,
+              enum: ['active', 'maintained', 'slowing', 'stale', 'archived']
+            },
+            label: { type: Type.STRING },
+            detail: { type: Type.STRING }
+          },
+          required: ['status', 'label', 'detail']
+        },
+        license: {
+          type: Type.OBJECT,
+          properties: {
+            spdx: { type: Type.STRING },
+            tier: {
+              type: Type.STRING,
+              enum: ['permissive', 'copyleft', 'restrictive', 'none']
+            },
+            plain_english: { type: Type.STRING }
+          },
+          required: ['spdx', 'tier', 'plain_english']
+        },
+        setup_friction: {
+          type: Type.OBJECT,
+          properties: {
+            level: { type: Type.STRING, enum: ['plug_and_play', 'moderate', 'heavy'] },
+            label: { type: Type.STRING },
+            detail: { type: Type.STRING }
+          },
+          required: ['level', 'label', 'detail']
+        },
+        maturity_signals: {
+          type: Type.ARRAY,
+          items: { type: Type.STRING }
+        },
+        red_flags: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              severity: { type: Type.STRING, enum: ['warning', 'caution'] },
+              title: { type: Type.STRING },
+              explanation: { type: Type.STRING }
+            },
+            required: ['severity', 'title', 'explanation']
+          }
+        }
+      },
+      required: [
+        'verdict_badge',
+        'verdict_one_liner',
+        'maintenance',
+        'license',
+        'setup_friction',
+        'maturity_signals',
+        'red_flags'
+      ]
     }
   },
   required: [
@@ -170,7 +260,8 @@ const GEMINI_RESPONSE_SCHEMA: Schema = {
     'key_capabilities',
     'walkthrough_example',
     'jargon_translator',
-    'mermaid_diagram'
+    'mermaid_diagram',
+    'repo_health'
   ]
 }
 
@@ -202,7 +293,34 @@ const STRICT_JSON_SCHEMA_PROMPT = `Return ONLY a valid JSON object matching this
   "jargon_translator": [
     { "term": string, "plain_english": string }
   ], // 4-8 terms
-  "mermaid_diagram": string // Raw Mermaid flowchart TD with alphanumeric node IDs and double-quoted labels, e.g. flowchart TD\\n  A["User"] --> B["App"]
+  "mermaid_diagram": string, // Raw Mermaid flowchart TD with alphanumeric node IDs and double-quoted labels, e.g. flowchart TD\\n  A["User"] --> B["App"]
+  "repo_health": {
+    "verdict_badge": "Recommended" | "Use With Caution" | "Reference Only" | "Archived",
+    "verdict_one_liner": string, // Max 18 words
+    "maintenance": {
+      "status": "active" | "maintained" | "slowing" | "stale" | "archived",
+      "label": string, // e.g. "Active (4d ago)" or "Archived"
+      "detail": string // 1 concise sentence
+    },
+    "license": {
+      "spdx": string, // Exact SPDX ID or "None"
+      "tier": "permissive" | "copyleft" | "restrictive" | "none",
+      "plain_english": string // 1 concise sentence
+    },
+    "setup_friction": {
+      "level": "plug_and_play" | "moderate" | "heavy",
+      "label": "Plug & Play" | "Moderate Setup" | "Heavy Setup",
+      "detail": string // 1 concise sentence naming exact runtime/env requirements
+    },
+    "maturity_signals": string[], // 2-4 short factual pills
+    "red_flags": [
+      {
+        "severity": "warning" | "caution",
+        "title": string, // Short 3-6 word title
+        "explanation": string // 1 concise sentence grounded in repo evidence
+      }
+    ] // 0-3 items, empty [] if no red flags exist
+  }
 }`
 
 function buildCodeSectionWithinBudget(context: FetchedRepoContext, maxCodeChars: number): string {
@@ -235,11 +353,32 @@ function buildCodeSectionWithinBudget(context: FetchedRepoContext, maxCodeChars:
 function buildAnalysisPrompt(context: FetchedRepoContext, maxCodeChars: number): string {
   const { metadata, analysisMode, directoryTreeSummary } = context
   const filesSection = buildCodeSectionWithinBudget(context, maxCodeChars)
+  const hs = metadata.healthSignals
 
   const modeNote =
     analysisMode === 'map_only'
       ? 'NOTE: This is a large repository analyzed in HIGH-LEVEL MAP mode (directory map up to 3 levels deep + README/root manifests only). Focus on the overall purpose and major building blocks.'
       : 'NOTE: Full key source files are provided below.'
+
+  const healthSignalsBlock = `REPOSITORY HEALTH SIGNALS (GROUND TRUTH):
+- activityStatus: ${hs.activityStatus}
+- daysSinceLastPush: ${hs.daysSinceLastPush}
+- pushedAt: ${hs.pushedAt || '(unknown)'}
+- archived: ${hs.archived}
+- isFork: ${hs.isFork}
+- stars: ${hs.stars}
+- forks: ${hs.forks}
+- openIssuesCount: ${hs.openIssuesCount}
+- licenseSpdx: ${hs.licenseSpdx ?? 'null'}
+- licenseName: ${hs.licenseName ?? 'null'}
+- licenseTier: ${hs.licenseTier}
+- licenseDefaultPlainEnglish: ${hs.licenseDefaultPlainEnglish}
+- hasTests: ${hs.hasTests}
+- hasCi: ${hs.hasCi}
+- hasDocker: ${hs.hasDocker}
+- hasEnvExample: ${hs.hasEnvExample}
+- hasLockfile: ${hs.hasLockfile}
+- detectedManifests: ${hs.detectedManifests.length > 0 ? hs.detectedManifests.join(', ') : '(none)'}`
 
   return `You are RepoLens, an expert technical communicator who explains GitHub repositories to non-technical readers in warm, crystal-clear, zero-jargon English.
 
@@ -249,6 +388,8 @@ Repository: ${metadata.owner}/${metadata.repo}
 Default Branch: ${metadata.defaultBranch}
 GitHub Description: ${metadata.description || '(none)'}
 ${modeNote}
+
+${healthSignalsBlock}
 
 Directory Structure (up to 3 levels deep):
 ${directoryTreeSummary || '(empty)'}
@@ -266,7 +407,14 @@ Strict Rules:
 7. "mermaid_diagram": Output ONLY raw Mermaid flowchart TD code (no \`\`\`mermaid fences). Use simple alphanumeric node IDs (e.g. A, B, C, D) and double-quoted labels with no nested quotes or parentheses issues, e.g.:
 flowchart TD
     A["User enters repo link"] --> B["App fetches key files"]
-    B --> C["AI writes plain guide"]`
+    B --> C["AI writes plain guide"]
+8. "repo_health":
+   - "verdict_one_liner": Max 18 words.
+   - "maintenance.status": MUST match the exact "activityStatus" ground truth (${hs.activityStatus}).
+   - "license.spdx": MUST match "licenseSpdx" (${hs.licenseSpdx ?? 'None'}) — use "None" if licenseSpdx is null. "license.tier" MUST match "licenseTier" (${hs.licenseTier}). Do NOT invent a license if licenseSpdx is null.
+   - "setup_friction": Base strictly on actual manifests, Dockerfile, .env.example, and README setup steps ("plug_and_play" = "Plug & Play", single install/run command with no external DB/infra; "moderate" = "Moderate Setup", requires env vars, API keys, or standard build step; "heavy" = "Heavy Setup", requires Docker multi-service stack, external database, or complex multi-step provisioning).
+   - "maturity_signals": 2 to 4 concise factual pills derived from ground-truth signals (e.g. "Automated tests", "GitHub Actions CI", "Docker support", "Lockfile pinned", "1.2k stars").
+   - "red_flags": 0 to 3 strictly evidence-backed concerns (e.g. archived repo, stale >12 months, missing license file, missing README/setup instructions, requires self-hosted infra/keys). Never fabricate unverified security CVEs. Return [] if there are no genuine concerns.`
 }
 
 function cleanMermaidCode(raw: string): string {
@@ -1093,7 +1241,7 @@ export async function analyzeRepoWithAI(
     geminiSchema: GEMINI_RESPONSE_SCHEMA,
     systemSchemaPrompt: STRICT_JSON_SCHEMA_PROMPT,
     parse: (raw) => {
-      const res = RepoAnalysisResultSchema.safeParse(raw)
+      const res = RepoAnalysisWithHealthSchema.safeParse(raw)
       return res.success
         ? { success: true, data: res.data }
         : { success: false, error: res.error.issues[0]?.message ?? 'Invalid output' }
@@ -1217,11 +1365,15 @@ export async function askRepoQuestionWithAI(
     )
   }
 
+  const healthBlock = ctx.healthSummary
+    ? `\nRepo Health Summary:\n${ctx.healthSummary}\n`
+    : ''
+
   const systemInstruction = `You are RepoLens, a friendly guide helping a non-technical reader understand a GitHub page (repository, pull request, issue, or code file). Answer in 2 to 4 concise, plain-English sentences with zero technical jargon. Base your answer strictly on the loaded context and analysis below; if something is not shown there, clearly say so without guessing.
 
 Loaded Repository: ${params.owner}/${params.repo}
 Context Key: ${params.contextKey ?? `repo:${params.owner}/${params.repo}`}
-
+${healthBlock}
 Context Details / Structure:
 ${ctx.treeSummary}
 

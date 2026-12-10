@@ -1,5 +1,212 @@
 import { z } from 'zod'
 
+export type RepoActivityStatus = 'active' | 'maintained' | 'slowing' | 'stale' | 'archived'
+export type LicenseTier = 'permissive' | 'copyleft' | 'restrictive' | 'none'
+export type SetupFrictionLevel = 'plug_and_play' | 'moderate' | 'heavy'
+export type HealthVerdictBadge = 'Recommended' | 'Use With Caution' | 'Reference Only' | 'Archived'
+
+export interface RepoHealthSignals {
+  stars: number
+  forks: number
+  openIssuesCount: number
+  pushedAt: string
+  daysSinceLastPush: number
+  archived: boolean
+  isFork: boolean
+  activityStatus: RepoActivityStatus
+  licenseSpdx: string | null
+  licenseName: string | null
+  licenseTier: LicenseTier
+  licenseDefaultPlainEnglish: string
+  hasTests: boolean
+  hasCi: boolean
+  hasDocker: boolean
+  hasEnvExample: boolean
+  hasLockfile: boolean
+  detectedManifests: string[]
+}
+
+export const RepoHealthCardSchema = z.object({
+  verdict_badge: z.enum(['Recommended', 'Use With Caution', 'Reference Only', 'Archived']),
+  verdict_one_liner: z.string().min(1),
+  maintenance: z.object({
+    status: z.enum(['active', 'maintained', 'slowing', 'stale', 'archived']),
+    label: z.string().min(1),
+    detail: z.string().min(1)
+  }),
+  license: z.object({
+    spdx: z.string().min(1),
+    tier: z.enum(['permissive', 'copyleft', 'restrictive', 'none']),
+    plain_english: z.string().min(1)
+  }),
+  setup_friction: z.object({
+    level: z.enum(['plug_and_play', 'moderate', 'heavy']),
+    label: z.string().min(1),
+    detail: z.string().min(1)
+  }),
+  maturity_signals: z.array(z.string().min(1)).max(4).default([]),
+  red_flags: z
+    .array(
+      z.object({
+        severity: z.enum(['warning', 'caution']),
+        title: z.string().min(1),
+        explanation: z.string().min(1)
+      })
+    )
+    .max(3)
+    .default([])
+})
+
+export type RepoHealthCard = z.infer<typeof RepoHealthCardSchema>
+
+const PERMISSIVE_LICENSES_LOWER = new Set([
+  'mit',
+  'apache-2.0',
+  'isc',
+  'bsd-2-clause',
+  'bsd-3-clause',
+  'unlicense',
+  'cc0-1.0',
+  '0bsd'
+])
+
+const KNOWN_MANIFESTS_LOWER = new Map<string, string>([
+  ['package.json', 'package.json'],
+  ['pyproject.toml', 'pyproject.toml'],
+  ['requirements.txt', 'requirements.txt'],
+  ['cargo.toml', 'Cargo.toml'],
+  ['go.mod', 'go.mod'],
+  ['pom.xml', 'pom.xml'],
+  ['build.gradle', 'build.gradle'],
+  ['gemfile', 'Gemfile'],
+  ['composer.json', 'composer.json']
+])
+
+export function computeRepoHealthSignals(
+  input: {
+    stars: number
+    forks: number
+    openIssuesCount: number
+    pushedAt: string
+    archived: boolean
+    isFork: boolean
+    licenseSpdx: string | null
+    licenseName: string | null
+    treePaths: Iterable<string>
+  },
+  nowMs = Date.now()
+): RepoHealthSignals {
+  const parsedPush = input.pushedAt ? Date.parse(input.pushedAt) : Number.NaN
+  const daysSinceLastPush = Number.isFinite(parsedPush)
+    ? Math.max(0, Math.floor((nowMs - parsedPush) / 86_400_000))
+    : 999
+
+  let activityStatus: RepoActivityStatus
+  if (input.archived) {
+    activityStatus = 'archived'
+  } else if (daysSinceLastPush <= 30) {
+    activityStatus = 'active'
+  } else if (daysSinceLastPush <= 120) {
+    activityStatus = 'maintained'
+  } else if (daysSinceLastPush <= 365) {
+    activityStatus = 'slowing'
+  } else {
+    activityStatus = 'stale'
+  }
+
+  const rawSpdx = input.licenseSpdx?.trim() || null
+  const normalizedSpdx = rawSpdx && rawSpdx.toUpperCase() !== 'NOASSERTION' ? rawSpdx : null
+
+  let licenseTier: LicenseTier
+  let licenseDefaultPlainEnglish: string
+  if (!normalizedSpdx) {
+    licenseTier = 'none'
+    licenseDefaultPlainEnglish = 'No license file found; standard copyright applies by default.'
+  } else if (PERMISSIVE_LICENSES_LOWER.has(normalizedSpdx.toLowerCase())) {
+    licenseTier = 'permissive'
+    licenseDefaultPlainEnglish = `${normalizedSpdx} — Free for personal and commercial use with minimal conditions.`
+  } else if (/GPL|AGPL|LGPL|MPL|EPL|EUPL/i.test(normalizedSpdx)) {
+    licenseTier = 'copyleft'
+    licenseDefaultPlainEnglish = `${normalizedSpdx} — Open-source copyleft license; derivative works may need to share source.`
+  } else {
+    licenseTier = 'restrictive'
+    licenseDefaultPlainEnglish = `${normalizedSpdx} — Custom or source-available license; review terms before commercial use.`
+  }
+
+  let hasTests = false
+  let hasCi = false
+  let hasDocker = false
+  let hasEnvExample = false
+  let hasLockfile = false
+  const rootManifests: string[] = []
+  const shallowManifests: string[] = []
+  const seenManifests = new Set<string>()
+
+  for (const rawPath of input.treePaths) {
+    const p = rawPath.replace(/\\/g, '/')
+    if (/(^|\/)(test|tests|__tests__|spec|specs)\//i.test(p) || /\.(test|spec)\.[a-z0-9]+$/i.test(p)) {
+      hasTests = true
+    }
+    if (
+      p.startsWith('.github/workflows/') ||
+      p === '.gitlab-ci.yml' ||
+      p === '.circleci/config.yml'
+    ) {
+      hasCi = true
+    }
+    if (/(^|\/)(Dockerfile|docker-compose\.ya?ml)$/i.test(p)) {
+      hasDocker = true
+    }
+    if (/(^|\/)\.env\.(example|template|sample)$/i.test(p)) {
+      hasEnvExample = true
+    }
+    if (
+      /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb|uv\.lock|poetry\.lock|Cargo\.lock|go\.sum|Gemfile\.lock|composer\.lock)$/i.test(
+        p
+      )
+    ) {
+      hasLockfile = true
+    }
+
+    const parts = p.split('/')
+    if (parts.length <= 2) {
+      const fileName = parts[parts.length - 1] ?? ''
+      const canonical = KNOWN_MANIFESTS_LOWER.get(fileName.toLowerCase())
+      if (canonical && !seenManifests.has(canonical)) {
+        seenManifests.add(canonical)
+        if (parts.length === 1) {
+          rootManifests.push(canonical)
+        } else {
+          shallowManifests.push(canonical)
+        }
+      }
+    }
+  }
+
+  const detectedManifests = [...rootManifests, ...shallowManifests].slice(0, 4)
+
+  return {
+    stars: input.stars,
+    forks: input.forks,
+    openIssuesCount: input.openIssuesCount,
+    pushedAt: input.pushedAt,
+    daysSinceLastPush,
+    archived: input.archived,
+    isFork: input.isFork,
+    activityStatus,
+    licenseSpdx: normalizedSpdx,
+    licenseName: input.licenseName,
+    licenseTier,
+    licenseDefaultPlainEnglish,
+    hasTests,
+    hasCi,
+    hasDocker,
+    hasEnvExample,
+    hasLockfile,
+    detectedManifests
+  }
+}
+
 export const RepoAnalysisResultSchema = z.object({
   project_name: z.string().min(1),
   one_liner: z.string().min(1),
@@ -42,7 +249,12 @@ export const RepoAnalysisResultSchema = z.object({
     )
     .min(1)
     .max(10),
-  mermaid_diagram: z.string()
+  mermaid_diagram: z.string(),
+  repo_health: RepoHealthCardSchema.optional()
+})
+
+export const RepoAnalysisWithHealthSchema = RepoAnalysisResultSchema.extend({
+  repo_health: RepoHealthCardSchema
 })
 
 export type RepoAnalysisResult = z.infer<typeof RepoAnalysisResultSchema>

@@ -24,6 +24,8 @@ import {
 import {
   AppSettingsSchema,
   DEFAULT_GEMINI_MODEL,
+  RepoAnalysisResultSchema,
+  computeRepoHealthSignals,
   createRepoContext,
   detectProviderFromApiKey,
   extractGitHubContextFromUrl,
@@ -588,5 +590,179 @@ describe('PR & file filters and PR grounding', () => {
 
     const grounded = groundPullRequestFiles(samplePr, new Set(['src/auth/session.ts']))
     expect(grounded.what_changed[0].files).toEqual(['src/auth/session.ts'])
+  })
+})
+
+describe('computeRepoHealthSignals & RepoAnalysisResultSchema backward compatibility', () => {
+  const FIXED_NOW = Date.parse('2026-12-10T00:00:00Z')
+  const isoDaysAgo = (days: number) => new Date(FIXED_NOW - days * 86_400_000).toISOString()
+
+  it('always marks archived repos as archived even when pushed today', () => {
+    const signals = computeRepoHealthSignals(
+      {
+        stars: 500,
+        forks: 20,
+        openIssuesCount: 5,
+        pushedAt: isoDaysAgo(0),
+        archived: true,
+        isFork: false,
+        licenseSpdx: 'MIT',
+        licenseName: 'MIT License',
+        treePaths: []
+      },
+      FIXED_NOW
+    )
+    expect(signals.activityStatus).toBe('archived')
+    expect(signals.daysSinceLastPush).toBe(0)
+  })
+
+  it('classifies activity status accurately across push age thresholds', () => {
+    const base = {
+      stars: 10,
+      forks: 2,
+      openIssuesCount: 1,
+      archived: false,
+      isFork: false,
+      licenseSpdx: 'MIT',
+      licenseName: 'MIT License',
+      treePaths: []
+    }
+
+    expect(
+      computeRepoHealthSignals({ ...base, pushedAt: isoDaysAgo(5) }, FIXED_NOW).activityStatus
+    ).toBe('active')
+    expect(
+      computeRepoHealthSignals({ ...base, pushedAt: isoDaysAgo(60) }, FIXED_NOW).activityStatus
+    ).toBe('maintained')
+    expect(
+      computeRepoHealthSignals({ ...base, pushedAt: isoDaysAgo(200) }, FIXED_NOW).activityStatus
+    ).toBe('slowing')
+    expect(
+      computeRepoHealthSignals({ ...base, pushedAt: isoDaysAgo(500) }, FIXED_NOW).activityStatus
+    ).toBe('stale')
+  })
+
+  it('classifies permissive, copyleft, and missing licenses cleanly', () => {
+    const base = {
+      stars: 10,
+      forks: 1,
+      openIssuesCount: 0,
+      pushedAt: isoDaysAgo(2),
+      archived: false,
+      isFork: false,
+      treePaths: []
+    }
+
+    expect(
+      computeRepoHealthSignals(
+        { ...base, licenseSpdx: 'MIT', licenseName: 'MIT License' },
+        FIXED_NOW
+      ).licenseTier
+    ).toBe('permissive')
+
+    expect(
+      computeRepoHealthSignals(
+        { ...base, licenseSpdx: 'GPL-3.0', licenseName: 'GNU GPL v3.0' },
+        FIXED_NOW
+      ).licenseTier
+    ).toBe('copyleft')
+
+    expect(
+      computeRepoHealthSignals({ ...base, licenseSpdx: null, licenseName: null }, FIXED_NOW)
+        .licenseTier
+    ).toBe('none')
+  })
+
+  it('detects tree-based maturity and setup signals accurately', () => {
+    const signals = computeRepoHealthSignals(
+      {
+        stars: 1200,
+        forks: 80,
+        openIssuesCount: 12,
+        pushedAt: isoDaysAgo(3),
+        archived: false,
+        isFork: false,
+        licenseSpdx: 'Apache-2.0',
+        licenseName: 'Apache License 2.0',
+        treePaths: [
+          'package.json',
+          'package-lock.json',
+          '.env.example',
+          'Dockerfile',
+          '.github/workflows/ci.yml',
+          'tests/core.test.ts',
+          'backend/requirements.txt'
+        ]
+      },
+      FIXED_NOW
+    )
+
+    expect(signals.hasTests).toBe(true)
+    expect(signals.hasCi).toBe(true)
+    expect(signals.hasDocker).toBe(true)
+    expect(signals.hasEnvExample).toBe(true)
+    expect(signals.hasLockfile).toBe(true)
+    expect(signals.detectedManifests).toEqual(['package.json', 'requirements.txt'])
+  })
+
+  it('parses both legacy cached repo results without repo_health and new results with repo_health', () => {
+    const legacyBase = {
+      project_name: 'Demo App',
+      one_liner: 'Turns spreadsheets into clear daily reports automatically.',
+      everyday_analogy: {
+        title: 'Digital Accountant',
+        explanation: 'Like an assistant that reads receipts and writes a clean summary.'
+      },
+      who_is_this_for: ['Operations leads', 'Small business owners'],
+      key_capabilities: [{ title: 'Report builder', plain_description: 'Creates daily summaries.' }],
+      walkthrough_example: {
+        scenario: 'Upload a CSV to generate a summary.',
+        steps: [
+          {
+            step_number: 1,
+            title: 'Upload file',
+            what_happens: 'User drops a CSV file.',
+            behind_the_scenes: 'Parser reads rows.',
+            source_file: 'src/index.ts'
+          }
+        ],
+        final_result: 'A formatted summary appears.'
+      },
+      jargon_translator: [{ term: 'CSV', plain_english: 'A simple spreadsheet file.' }],
+      mermaid_diagram: 'flowchart TD\nA["CSV"] --> B["Summary"]'
+    }
+
+    expect(RepoAnalysisResultSchema.safeParse(legacyBase).success).toBe(true)
+
+    const withHealth = {
+      ...legacyBase,
+      repo_health: {
+        verdict_badge: 'Recommended',
+        verdict_one_liner: 'Actively maintained with a permissive license and simple setup.',
+        maintenance: {
+          status: 'active',
+          label: 'Active (3d ago)',
+          detail: 'Maintainers pushed updates earlier this week.'
+        },
+        license: {
+          spdx: 'MIT',
+          tier: 'permissive',
+          plain_english: 'Free to use commercially or personally with attribution.'
+        },
+        setup_friction: {
+          level: 'plug_and_play',
+          label: 'Plug & Play',
+          detail: 'Requires Node.js and a single npm install command.'
+        },
+        maturity_signals: ['Automated tests', 'GitHub Actions CI', 'Lockfile pinned'],
+        red_flags: []
+      }
+    }
+
+    const parsedWithHealth = RepoAnalysisResultSchema.safeParse(withHealth)
+    expect(parsedWithHealth.success).toBe(true)
+    if (parsedWithHealth.success) {
+      expect(parsedWithHealth.data.repo_health?.verdict_badge).toBe('Recommended')
+    }
   })
 })
