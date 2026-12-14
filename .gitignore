@@ -1,31 +1,66 @@
 # Dependencies
 node_modules/
 
-# Build & packaging outputs
+# Build Outputs & TypeScript Incremental Caches
 out/
 dist/
-dist-electron/
+dist-ssr/
+dist-extension/
+*.tsbuildinfo
+*.local
+
+# Electron Builder & Extension Packaging Artifacts
 release/
+win-unpacked/
+builder-debug.yml
+builder-effective-config.yaml
+latest.yml
+latest-mac.yml
+latest-linux.yml
 *.exe
+*.msi
 *.dmg
 *.AppImage
 *.asar
+*.blockmap
+*.zip
+*.crx
 
-# Secrets & environment files
+# Secrets, API Keys & Signing Certificates
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
 
-# Logs & caches
+# Logs, Test Coverage & Temp/Cache Files
 *.log
 npm-debug.log*
-.eslintcache
-.vite/
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 coverage/
+.nyc_output/
+.cache/
+.vite/
+.eslintcache
+tmp/
+temp/
+*.tmp
+*.bak
 
-# OS & editor junk
+# OS & Editor Clutter
 .DS_Store
 Thumbs.db
+ehthumbs.db
 Desktop.ini
+desktop.ini
+$RECYCLE.BIN/
 .idea/
+.vscode/*
+!.vscode/extensions.json
 *.swp
+*.swo
+*~

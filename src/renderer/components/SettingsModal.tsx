@@ -7,6 +7,7 @@ import {
   type AIProvider,
   type SettingsStatus
 } from '../../shared/types'
+import { isExtensionRuntime } from '../lib/runtime'
 
 interface SettingsModalProps {
   isOpen: boolean
@@ -45,8 +46,10 @@ export function SettingsModal({
   const [aiModel, setAiModel] = useState(PROVIDER_CONFIGS.gemini.defaultModel)
   const [aiCustomBaseUrl, setAiCustomBaseUrl] = useState('')
   const [customEditedProviders, setCustomEditedProviders] = useState<Partial<Record<AIProvider, string>>>({})
+  const isExtension = isExtensionRuntime()
   const [showKey, setShowKey] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [cacheNotice, setCacheNotice] = useState<string | null>(null)
 
   useEffect(() => {
@@ -60,6 +63,7 @@ export function SettingsModal({
       setCustomEditedProviders(
         model !== PROVIDER_CONFIGS[provider].defaultModel ? { [provider]: model } : {}
       )
+      setSaveError(null)
       setCacheNotice(null)
     }
   }, [isOpen, initialSettings])
@@ -97,6 +101,7 @@ export function SettingsModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     setSaving(true)
+    setSaveError(null)
     try {
       const updated = await window.repoLens.saveSettings({
         aiProvider,
@@ -106,6 +111,8 @@ export function SettingsModal({
       })
       onSaved(updated)
       onClose()
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Unable to save settings.')
     } finally {
       setSaving(false)
     }
@@ -267,7 +274,18 @@ export function SettingsModal({
                 <p className="text-[11px] text-[#71717A]">
                   Local Ollama (http://localhost:11434/v1) works with an empty API key.
                 </p>
+                {isExtension && (
+                  <p className="text-[11px] text-[#A1A1AA]">
+                    Saving a custom URL will ask browser permission to connect to that domain.
+                  </p>
+                )}
               </div>
+            )}
+
+            {saveError && (
+              <p className="text-[11px] text-[#FF4545] bg-[#1A0808] border border-[#FF4545]/40 rounded-[6px] px-2.5 py-1.5">
+                {saveError}
+              </p>
             )}
 
             {cacheNotice && (
@@ -275,6 +293,12 @@ export function SettingsModal({
                 {cacheNotice}
               </p>
             )}
+
+            <p className="text-[11px] text-[#71717A]">
+              {isExtension
+                ? 'Shortcut: Alt+Shift+G (customize at chrome://extensions/shortcuts)'
+                : 'Shortcut: Ctrl+Shift+G to show or hide RepoLens'}
+            </p>
 
             <div className="flex items-center justify-between pt-2 border-t border-[#242424]">
               <button

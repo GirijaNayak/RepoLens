@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import mermaid from 'mermaid'
-import { Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
+import { ExternalLink, Maximize2, Minus, Plus, RotateCcw, X } from 'lucide-react'
+import { isExtensionRuntime } from '../lib/runtime'
 
 interface MermaidDiagramProps {
   code: string
@@ -10,6 +11,8 @@ interface MermaidDiagramProps {
 interface MermaidViewerOverlayProps {
   svgMarkup: string
   onClose: () => void
+  onPopout?: () => void
+  isPopout?: boolean
 }
 
 const MIN_ZOOM = 75
@@ -164,7 +167,13 @@ export function MermaidDiagram({ code, onOpenViewer }: MermaidDiagramProps) {
   )
 }
 
-export function MermaidViewerOverlay({ svgMarkup, onClose }: MermaidViewerOverlayProps) {
+export function MermaidViewerOverlay({
+  svgMarkup,
+  onClose,
+  onPopout,
+  isPopout = false
+}: MermaidViewerOverlayProps) {
+  const isExtension = isExtensionRuntime()
   const [zoom, setZoom] = useState(100)
   const [isPanning, setIsPanning] = useState(false)
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -225,19 +234,37 @@ export function MermaidViewerOverlay({ svgMarkup, onClose }: MermaidViewerOverla
     setIsPanning(false)
   }
 
+  const containerClass =
+    isPopout || isExtension
+      ? 'fixed inset-0 z-50 bg-[#0A0A0A] flex flex-col overflow-hidden'
+      : 'absolute inset-1.5 z-40 rounded-xl bg-[#0A0A0A] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden'
+
   return (
     <div
       role="dialog"
       aria-label="Expanded architecture flow diagram"
-      className="absolute inset-1.5 z-40 rounded-xl bg-[#0A0A0A] border border-white/12 shadow-[0_24px_64px_rgba(0,0,0,0.92)] flex flex-col overflow-hidden"
+      className={containerClass}
     >
-      {/* Top Toolbar (40px, pure black, draggable) */}
-      <header className="app-drag h-[40px] px-3 bg-[#000000] border-b border-[#242424] flex items-center justify-between gap-2 shrink-0">
+      {/* Top Toolbar (40px, pure black, draggable in Electron) */}
+      <header
+        className={`${isExtension || isPopout ? '' : 'app-drag '}h-[40px] px-3 bg-[#000000] border-b border-[#242424] flex items-center justify-between gap-2 shrink-0`}
+      >
         <span className="font-mono text-[11px] uppercase tracking-wider text-[#A1A1AA] truncate">
           ARCHITECTURE FLOW
         </span>
 
-        <div className="app-no-drag flex items-center gap-1.5">
+        <div className={`${isExtension || isPopout ? '' : 'app-no-drag '}flex items-center gap-1.5`}>
+          {onPopout && !isPopout && (
+            <button
+              type="button"
+              onClick={onPopout}
+              title="Pop out into standalone window"
+              className="geist-focus inline-flex items-center gap-1 px-2 h-6 rounded-[6px] bg-[#0A0A0A] hover:bg-[#161616] border border-[#242424] hover:border-[#3F3F46] font-mono text-[10px] text-[#A1A1AA] hover:text-[#EDEDED] transition-colors cursor-pointer"
+            >
+              <ExternalLink className="w-2.5 h-2.5" />
+              <span>Pop out</span>
+            </button>
+          )}
           <div className="inline-flex items-center rounded-[6px] border border-[#242424] bg-[#0A0A0A] divide-x divide-[#242424]">
             <button
               type="button"

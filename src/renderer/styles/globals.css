@@ -28,6 +28,17 @@ body,
   -webkit-app-region: no-drag;
 }
 
+.repolens-extension,
+.repolens-extension body,
+.repolens-extension #root {
+  background: #0A0A0A;
+}
+
+.repolens-extension .app-drag,
+.repolens-extension .app-no-drag {
+  -webkit-app-region: initial;
+}
+
 .selectable-text {
   user-select: text;
 }

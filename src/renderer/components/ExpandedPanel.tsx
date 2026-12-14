@@ -32,6 +32,7 @@ import { RepoChatBar } from './RepoChatBar'
 import { RepoHealthCard } from './RepoHealthCard'
 import { SettingsModal } from './SettingsModal'
 import { WalkthroughStepper } from './WalkthroughStepper'
+import { isExtensionRuntime } from '../lib/runtime'
 
 interface ExpandedPanelProps {
   isPinned: boolean
@@ -63,6 +64,7 @@ export function ExpandedPanel({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsStatus, setSettingsStatus] = useState<SettingsStatus | null>(null)
   const [dismissedBannerContextKey, setDismissedBannerContextKey] = useState<string | null>(null)
+  const isExtension = isExtensionRuntime()
   const [history, setHistory] = useState<HistoryItem[]>([])
   const [viewerSvg, setViewerSvg] = useState<string | null>(null)
 
@@ -269,10 +271,18 @@ export function ExpandedPanel({
     settingsStatus !== null && !settingsStatus.hasApiKey && !settingsOpen
 
   return (
-    <div className="relative w-full h-full p-1.5">
-      <div className="w-full h-full rounded-xl bg-[#0A0A0A] border border-white/12 shadow-[0_20px_48px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-[#EDEDED]">
-        {/* Pure Black Draggable Header Bar (38px) */}
-        <header className="app-drag h-[38px] flex items-center justify-between px-3 bg-[#000000] border-b border-[#242424] shrink-0">
+    <div className={isExtension ? 'relative w-full h-screen' : 'relative w-full h-full p-1.5'}>
+      <div
+        className={
+          isExtension
+            ? 'w-full h-full bg-[#0A0A0A] flex flex-col overflow-hidden text-[#EDEDED]'
+            : 'w-full h-full rounded-xl bg-[#0A0A0A] border border-white/12 shadow-[0_20px_48px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden text-[#EDEDED]'
+        }
+      >
+        {/* Pure Black Header Bar (38px) */}
+        <header
+          className={`${isExtension ? '' : 'app-drag '}h-[38px] flex items-center justify-between px-3 bg-[#000000] border-b border-[#242424] shrink-0`}
+        >
           <div className="flex items-center gap-1.5 min-w-0">
             <svg
               width="14"
@@ -318,32 +328,34 @@ export function ExpandedPanel({
             )}
           </div>
 
-          <div className="app-no-drag flex items-center gap-1">
-            <button
-              type="button"
-              onClick={onTogglePin}
-              title={
-                isPinned
-                  ? 'Pinned — stays visible across all tabs'
-                  : 'Unpinned — auto-hides when you switch tabs'
-              }
-              aria-label={
-                isPinned
-                  ? 'Pinned — stays visible across all tabs'
-                  : 'Unpinned — auto-hides when you switch tabs'
-              }
-              className={`geist-focus w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
-                isPinned
-                  ? 'bg-[#242424] text-[#EDEDED]'
-                  : 'text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616]'
-              }`}
-            >
-              {isPinned ? (
-                <Pin className="w-3 h-3 fill-[#EDEDED]" />
-              ) : (
-                <PinOff className="w-3 h-3" />
-              )}
-            </button>
+          <div className={`${isExtension ? '' : 'app-no-drag '}flex items-center gap-1`}>
+            {!isExtension && (
+              <button
+                type="button"
+                onClick={onTogglePin}
+                title={
+                  isPinned
+                    ? 'Pinned — stays visible across all tabs'
+                    : 'Unpinned — auto-hides when you switch tabs'
+                }
+                aria-label={
+                  isPinned
+                    ? 'Pinned — stays visible across all tabs'
+                    : 'Unpinned — auto-hides when you switch tabs'
+                }
+                className={`geist-focus w-6 h-6 rounded flex items-center justify-center transition-colors cursor-pointer ${
+                  isPinned
+                    ? 'bg-[#242424] text-[#EDEDED]'
+                    : 'text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616]'
+                }`}
+              >
+                {isPinned ? (
+                  <Pin className="w-3 h-3 fill-[#EDEDED]" />
+                ) : (
+                  <PinOff className="w-3 h-3" />
+                )}
+              </button>
+            )}
 
             <button
               type="button"
@@ -359,15 +371,17 @@ export function ExpandedPanel({
               <Settings className="w-3 h-3" />
             </button>
 
-            <button
-              type="button"
-              onClick={onCollapse}
-              title="Collapse to floating pill"
-              aria-label="Collapse panel"
-              className="geist-focus w-6 h-6 rounded flex items-center justify-center text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616] transition-colors cursor-pointer"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
+            {!isExtension && (
+              <button
+                type="button"
+                onClick={onCollapse}
+                title="Collapse to floating pill"
+                aria-label="Collapse panel"
+                className="geist-focus w-6 h-6 rounded flex items-center justify-center text-[#8F8F8F] hover:text-[#EDEDED] hover:bg-[#161616] transition-colors cursor-pointer"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+            )}
           </div>
         </header>
 
@@ -845,7 +859,24 @@ export function ExpandedPanel({
       />
 
       {viewerSvg && (
-        <MermaidViewerOverlay svgMarkup={viewerSvg} onClose={handleCloseViewer} />
+        <MermaidViewerOverlay
+          svgMarkup={viewerSvg}
+          onClose={handleCloseViewer}
+          onPopout={
+            isExtension &&
+            analysis &&
+            (analysis.kind === undefined || analysis.kind === 'repo') &&
+            window.repoLens.openDiagramPopout
+              ? () => {
+                  const repoTitle = `${analysis.owner}/${analysis.repo}`
+                  void window.repoLens.openDiagramPopout?.(
+                    analysis.result.mermaid_diagram,
+                    repoTitle
+                  )
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   )

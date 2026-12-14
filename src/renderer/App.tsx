@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import type { WindowStatePayload } from '../shared/types'
 import { ExpandedPanel } from './components/ExpandedPanel'
 import { FloatingPill } from './components/FloatingPill'
+import { isExtensionRuntime } from './lib/runtime'
 
 export default function App() {
+  const isExtension = isExtensionRuntime()
   const [windowState, setWindowState] = useState<WindowStatePayload>({
-    isExpanded: false,
+    isExpanded: isExtension,
     isPinned: true,
     activeContext: null
   })
@@ -57,7 +59,7 @@ export default function App() {
     })
   }
 
-  if (!windowState.isExpanded) {
+  if (!isExtension && !windowState.isExpanded) {
     return (
       <FloatingPill
         hasActiveRepo={Boolean(windowState.activeContext)}

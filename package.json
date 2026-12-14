@@ -9,7 +9,10 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "typecheck:ext": "tsc --noEmit -p tsconfig.ext.json",
     "test": "vitest run",
+    "build:ext": "node scripts/build-extension.mjs",
+    "pack:ext": "npm run build:ext && node scripts/pack-extension.mjs",
     "dist:win": "npm run build && electron-builder --win",
     "dist:mac": "npm run build && electron-builder --mac"
   },
@@ -22,6 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
+    "@types/chrome": "^0.3.10",
     "@types/node": "^22.14.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

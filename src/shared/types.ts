@@ -1042,4 +1042,5 @@ export interface RepoLensAPI {
   deleteHistoryItem: (cacheKey: string) => Promise<boolean>
   askRepoQuestion: (request: AskRepoQuestionRequest) => Promise<AskRepoQuestionResponse>
   openExternal: (url: string) => Promise<boolean>
+  openDiagramPopout?: (mermaidCode: string, title?: string) => Promise<void>
 }
