@@ -1,5 +1,6 @@
 import { AlertTriangle, CheckCircle2, ExternalLink, FileCode2, RefreshCw } from 'lucide-react'
 import type { AnalyzePullRequestSuccess } from '../../shared/types'
+import { AgentExportMenu } from './AgentExportMenu'
 import { JargonGlossary } from './JargonGlossary'
 
 interface PullRequestViewProps {
@@ -57,7 +58,7 @@ export function PullRequestView({
           <button
             type="button"
             onClick={() => onOpenExternal(analysis.pageUrl)}
-            className="geist-focus inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
+            className="geist-focus min-w-0 inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
           >
             <span className="truncate">
               {analysis.owner}/{analysis.repo} #{analysis.prNumber}
@@ -81,6 +82,15 @@ export function PullRequestView({
                 CACHED
               </span>
             )}
+            <AgentExportMenu
+              input={{
+                kind: 'pull_request',
+                owner: analysis.owner,
+                repo: analysis.repo,
+                pageUrl: analysis.pageUrl,
+                result
+              }}
+            />
             <button
               type="button"
               onClick={onReanalyze}

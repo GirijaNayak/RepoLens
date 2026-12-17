@@ -22,6 +22,7 @@ import type {
   SettingsStatus
 } from '../../shared/types'
 import { createRepoContext } from '../../shared/types'
+import { AgentExportMenu } from './AgentExportMenu'
 import { FileView } from './FileView'
 import { IssueView } from './IssueView'
 import { JargonGlossary } from './JargonGlossary'
@@ -713,7 +714,7 @@ export function ExpandedPanel({
                       onClick={() =>
                         openExternal(`https://github.com/${analysis.owner}/${analysis.repo}`)
                       }
-                      className="geist-focus inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
+                      className="geist-focus min-w-0 inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
                     >
                       <span className="truncate">
                         {analysis.owner}/{analysis.repo}
@@ -730,6 +731,18 @@ export function ExpandedPanel({
                           CACHED
                         </span>
                       )}
+                      <AgentExportMenu
+                        input={{
+                          kind: 'repo',
+                          owner: analysis.owner,
+                          repo: analysis.repo,
+                          pageUrl:
+                            analysis.pageUrl ||
+                            `https://github.com/${analysis.owner}/${analysis.repo}`,
+                          commitSha: analysis.commitSha || undefined,
+                          result: analysis.result
+                        }}
+                      />
                       <button
                         type="button"
                         onClick={() =>

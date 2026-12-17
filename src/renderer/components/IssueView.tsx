@@ -1,5 +1,6 @@
 import { CheckCircle2, ExternalLink, MessageSquare, RefreshCw, Wrench } from 'lucide-react'
 import type { AnalyzeIssueSuccess, IssueAnalysisResult } from '../../shared/types'
+import { AgentExportMenu } from './AgentExportMenu'
 import { JargonGlossary } from './JargonGlossary'
 
 interface IssueViewProps {
@@ -50,7 +51,7 @@ export function IssueView({
           <button
             type="button"
             onClick={() => onOpenExternal(analysis.pageUrl)}
-            className="geist-focus inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
+            className="geist-focus min-w-0 inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
           >
             <span className="truncate">
               {analysis.owner}/{analysis.repo} #{analysis.issueNumber}
@@ -69,6 +70,15 @@ export function IssueView({
                 CACHED
               </span>
             )}
+            <AgentExportMenu
+              input={{
+                kind: 'issue',
+                owner: analysis.owner,
+                repo: analysis.repo,
+                pageUrl: analysis.pageUrl,
+                result
+              }}
+            />
             <button
               type="button"
               onClick={onReanalyze}

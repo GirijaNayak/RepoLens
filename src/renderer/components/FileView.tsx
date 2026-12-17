@@ -1,5 +1,6 @@
 import { ArrowDownLeft, ArrowUpRight, ExternalLink, RefreshCw } from 'lucide-react'
 import type { AnalyzeFileSuccess } from '../../shared/types'
+import { AgentExportMenu } from './AgentExportMenu'
 import { JargonGlossary } from './JargonGlossary'
 
 interface FileViewProps {
@@ -23,7 +24,7 @@ export function FileView({
           <button
             type="button"
             onClick={() => onOpenExternal(analysis.pageUrl)}
-            className="geist-focus inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
+            className="geist-focus min-w-0 inline-flex items-center gap-1 font-mono text-[11px] text-[#A1A1AA] hover:text-[#0070F3] transition-colors truncate cursor-pointer rounded"
           >
             <span className="truncate">
               {analysis.owner}/{analysis.repo}
@@ -40,6 +41,15 @@ export function FileView({
                 CACHED
               </span>
             )}
+            <AgentExportMenu
+              input={{
+                kind: 'file',
+                owner: analysis.owner,
+                repo: analysis.repo,
+                pageUrl: analysis.pageUrl,
+                result
+              }}
+            />
             <button
               type="button"
               onClick={onReanalyze}
